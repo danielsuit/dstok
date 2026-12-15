@@ -7,10 +7,10 @@ authors.workspace = true
 license.workspace = true
 repository.workspace = true
 homepage.workspace = true
-description = "Exact scalar GLM-5.2 tokenizer core for dstok"
+description = "Exact scalar tokenizer core for dstok"
 documentation = "https://docs.rs/dstok-core"
 readme = "README.md"
-keywords = ["tokenizer", "bpe", "glm", "llm", "inference"]
+keywords = ["tokenizer", "bpe", "deepseek", "qwen", "llm"]
 categories = ["text-processing"]
 include = ["/src/**", "/README.md", "/LICENSE-*"]
 
@@ -19,3 +19,5 @@ smallvec.workspace = true
 dstok-model = { version = "0.1.0", path = "../dstok-model" }
 onig = { version = "6.5.1", default-features = false }
 aho-corasick = "1.1"
+memchr = "2"
+unicode-normalization-alignments = "0.1.12"

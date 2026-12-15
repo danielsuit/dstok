@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "profile": "deepseek-v4-flash",
+  "status": "passing",
+  "artifact": {
+    "sha256": "8f9f37ca37fdc4f5fd36d5cf4d3b0e8392edb4e894fd10cc0d70b4957c8633cf",
+    "blake3": "7ebd3b6f0d2fca9a770b2a8c190b4d815684735219c294d7e5dcf314ed6a4eb4",
+    "bytes": 6367146,
+    "vocab_size": 129280,
+    "merge_rules": 127741,
+    "added_tokens": 1283
+  },
+  "oracle": {
+    "implementation": "huggingface/tokenizers",
+    "version": "0.23.1",
+    "regex_backend": "onig",
+    "interface": "encode(add_special_tokens=false)"
+  },
+  "assertions": [
+    "three sequential Split regexes are preserved",
+    "dstok-core token IDs and offsets equal HF",
+    "dstok-fast token IDs and offsets equal HF",
+    "count-only and parallel paths equal HF ID length",
+    "CJK, Unicode, added-token, and rendered-marker cases pass"
+  ]
+}

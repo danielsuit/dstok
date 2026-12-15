@@ -50,8 +50,8 @@ pub fn split_specials<'a>(
         return out;
     }
 
-    if profile == dstok_model::TokenizerProfile::Glm52 {
-        return split_with_glm_matcher(vocab, input);
+    if !matches!(profile, dstok_model::TokenizerProfile::Synthetic) {
+        return split_with_fixed_profile_matcher(vocab, input, profile);
     }
 
     split_with_fallback(vocab, input)
@@ -63,12 +63,22 @@ struct AddedMatcher {
     special_ids: HashSet<TokenId>,
 }
 
-fn split_with_glm_matcher<'a>(
+fn fixed_matcher(
     vocab: &dstok_model::Vocab,
-    input: &'a [u8],
-) -> SmallVec<[Segment<'a>; 8]> {
-    static MATCHER: OnceLock<AddedMatcher> = OnceLock::new();
-    let matcher = MATCHER.get_or_init(|| {
+    profile: dstok_model::TokenizerProfile,
+) -> &'static AddedMatcher {
+    static GLM52: OnceLock<AddedMatcher> = OnceLock::new();
+    static DEEPSEEK_V4_FLASH: OnceLock<AddedMatcher> = OnceLock::new();
+    static DEEPSEEK_V41_FLASH: OnceLock<AddedMatcher> = OnceLock::new();
+    static QWEN38_27B: OnceLock<AddedMatcher> = OnceLock::new();
+    let slot = match profile {
+        dstok_model::TokenizerProfile::Glm52 => &GLM52,
+        dstok_model::TokenizerProfile::DeepSeekV4Flash => &DEEPSEEK_V4_FLASH,
+        dstok_model::TokenizerProfile::DeepSeekV41Flash => &DEEPSEEK_V41_FLASH,
+        dstok_model::TokenizerProfile::Qwen38_27B => &QWEN38_27B,
+        dstok_model::TokenizerProfile::Synthetic => unreachable!(),
+    };
+    slot.get_or_init(|| {
         let mut added: Vec<_> = vocab
             .added_map()
             .iter()
@@ -81,11 +91,46 @@ fn split_with_glm_matcher<'a>(
             automaton: aho_corasick::AhoCorasickBuilder::new()
                 .match_kind(aho_corasick::MatchKind::LeftmostLongest)
                 .build(patterns)
-                .expect("GLM added-token automaton"),
+                .expect("pinned-profile added-token automaton"),
             ids,
             special_ids: vocab.special_map().values().copied().collect(),
         }
-    });
+    })
+}
+
+/// Stream only added-token boundaries from the pinned V4.1 matcher. Count
+/// callers need neither the token IDs nor the decoding flags.
+pub fn deepseek_v41_added_spans<'a>(
+    vocab: &dstok_model::Vocab,
+    input: &'a [u8],
+) -> impl Iterator<Item = Span> + 'a {
+    let matcher = &fixed_matcher(vocab, dstok_model::TokenizerProfile::DeepSeekV41Flash).automaton;
+    let mut offset = 0;
+    std::iter::from_fn(move || {
+        // All V4.1 markers begin with '<' or the fullwidth vertical bar.
+        // Skip generic type brackets and comparisons in source code.
+        let start = memchr::memchr2_iter(b'<', 0xef, &input[offset..])
+            .map(|i| i + offset)
+            .find(|&i| match input[i] {
+                b'<' => matches!(input.get(i + 1), Some(0xef | b'|' | b'/' | b't' | b'd')),
+                _ => input[i..].starts_with("｜DSML｜".as_bytes()),
+            })?;
+        // The automaton still selects the earliest, longest full match.
+        let m = matcher.find(aho_corasick::Input::new(input).span(start..input.len()))?;
+        offset = m.end();
+        Some(Span {
+            start: m.start(),
+            end: offset,
+        })
+    })
+}
+
+fn split_with_fixed_profile_matcher<'a>(
+    vocab: &dstok_model::Vocab,
+    input: &'a [u8],
+    profile: dstok_model::TokenizerProfile,
+) -> SmallVec<[Segment<'a>; 8]> {
+    let matcher = fixed_matcher(vocab, profile);
     let mut output = SmallVec::new();
     let mut previous = 0;
     for matched in matcher.automaton.find_iter(input) {

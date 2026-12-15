@@ -1,14 +1,18 @@
-//! Exact scalar encoding for the pinned GLM-5.2 profile.
+//! Exact scalar encoding for pinned production profiles.
 //!
 //! Full-ID and count-only APIs share one piece planner and one BPE merge path;
 //! count-only differs solely in whether emitted IDs are retained.
 
 use crate::merge::bpe_merge_pretoken;
 use crate::offsets::{Offset, OffsetList};
-use crate::regex::{for_each_glm52_span, pretokenize};
+use crate::regex::{
+    for_each_deepseek_v41_flash_span, for_each_deepseek_v4_flash_span, for_each_glm52_span,
+    for_each_qwen38_27b_span, pretokenize,
+};
 use crate::special::{split_specials, Segment};
 use dstok_model::{Artifact, TokenId, TokenizerProfile};
 use smallvec::SmallVec;
+use unicode_normalization_alignments::UnicodeNormalization;
 
 #[derive(Debug, Clone, Default)]
 pub struct Encoding {
@@ -98,6 +102,9 @@ pub fn encode(artifact: &Artifact, text: &str) -> Encoding {
 }
 
 pub fn encode_with_offsets(artifact: &Artifact, text: &str) -> Encoding {
+    if artifact.config.profile == TokenizerProfile::Qwen38_27B {
+        return encode_qwen38_27b(artifact, text);
+    }
     let mut sink = EncodingSink {
         ids: Vec::with_capacity(text.len() / 3 + 8),
         offsets: SmallVec::with_capacity(text.len() / 3 + 8),
@@ -112,6 +119,9 @@ pub fn encode_with_offsets(artifact: &Artifact, text: &str) -> Encoding {
 }
 
 pub fn encode_to_ids(artifact: &Artifact, text: &str) -> Vec<TokenId> {
+    if artifact.config.profile == TokenizerProfile::Qwen38_27B {
+        return encode_qwen38_27b(artifact, text).ids;
+    }
     let mut sink = IdSink(Vec::with_capacity(text.len() / 3 + 8));
     emit_all(artifact, text, &mut sink);
     sink.0
@@ -119,6 +129,9 @@ pub fn encode_to_ids(artifact: &Artifact, text: &str) -> Vec<TokenId> {
 
 /// Count tokens without allocating an output ID/offset/mask encoding.
 pub fn count(artifact: &Artifact, text: &str) -> usize {
+    if artifact.config.profile == TokenizerProfile::Qwen38_27B {
+        return encode_qwen38_27b(artifact, text).ids.len();
+    }
     let mut count = 0usize;
     for_each_piece(artifact, text, |piece| {
         let emitted = match piece {
@@ -154,10 +167,7 @@ fn emit_all<S: TokenSink>(artifact: &Artifact, text: &str, sink: &mut S) {
             for (&id, &length) in ids.iter().zip(byte_lens.iter()) {
                 sink.push(
                     id,
-                    Offset {
-                        start: byte_position,
-                        end: byte_position + length,
-                    },
+                    utf8_aligned_offset(text, byte_position, byte_position + length),
                     false,
                 );
                 byte_position += length;
@@ -187,11 +197,147 @@ pub fn for_each_pretoken_span(
 ) {
     match artifact.config.profile {
         TokenizerProfile::Glm52 => for_each_glm52_span(text, emit),
+        TokenizerProfile::DeepSeekV4Flash => for_each_deepseek_v4_flash_span(text, emit),
+        TokenizerProfile::DeepSeekV41Flash => for_each_deepseek_v41_flash_span(text, emit),
+        TokenizerProfile::Qwen38_27B => for_each_qwen38_27b_span(text, emit),
         TokenizerProfile::Synthetic => {
             for span in pretokenize(text.as_bytes(), artifact.config.family.digit_run()) {
                 emit(span);
             }
         }
+    }
+}
+
+fn encode_qwen38_27b(artifact: &Artifact, text: &str) -> Encoding {
+    let mut encoding = Encoding::default();
+    for segment in split_specials(
+        &artifact.vocab,
+        text.as_bytes(),
+        artifact.config.split_specials,
+        artifact.config.profile,
+    ) {
+        match segment {
+            Segment::Special {
+                id,
+                span,
+                is_special,
+            } => {
+                encoding.ids.push(id);
+                encoding.offsets.push(Offset {
+                    start: span.start,
+                    end: span.end,
+                });
+                encoding.specials.push(is_special);
+            }
+            Segment::Text { bytes, offset } if !bytes.is_empty() => {
+                let original = std::str::from_utf8(bytes)
+                    .expect("segments of a valid UTF-8 input remain UTF-8");
+                let normalized = normalize_nfc_with_byte_origins(original, offset);
+                for_each_qwen38_27b_span(&normalized.text, |span| {
+                    let (ids, byte_lens) = bpe_merge_pretoken(
+                        artifact,
+                        &normalized.text.as_bytes()[span.start..span.end],
+                    );
+                    let mut normalized_position = span.start;
+                    for (&id, &length) in ids.iter().zip(byte_lens.iter()) {
+                        let origins = &normalized.byte_origins
+                            [normalized_position..normalized_position + length];
+                        let token_offset = origins.first().zip(origins.last()).map_or(
+                            Offset {
+                                start: offset,
+                                end: offset,
+                            },
+                            |(first, last)| Offset {
+                                start: first.start,
+                                end: last.end,
+                            },
+                        );
+                        encoding.ids.push(id);
+                        encoding.offsets.push(token_offset);
+                        encoding.specials.push(false);
+                        normalized_position += length;
+                    }
+                });
+            }
+            Segment::Text { .. } => {}
+        }
+    }
+    let max = match artifact.config.truncation {
+        dstok_model::Truncation::None => encoding.ids.len(),
+        dstok_model::Truncation::LongestFirst { max_length }
+        | dstok_model::Truncation::OnlyFirst { max_length } => max_length,
+    };
+    encoding.ids.truncate(max);
+    encoding.offsets.truncate(max);
+    encoding.specials.truncate(max);
+    encoding
+}
+
+struct NormalizedSegment {
+    text: String,
+    byte_origins: Vec<Offset>,
+}
+
+fn normalize_nfc_with_byte_origins(input: &str, base: usize) -> NormalizedSegment {
+    let original: Vec<Offset> = input
+        .char_indices()
+        .map(|(start, ch)| Offset {
+            start: base + start,
+            end: base + start + ch.len_utf8(),
+        })
+        .collect();
+    let mut text = String::with_capacity(input.len());
+    let mut byte_origins = Vec::with_capacity(input.len());
+    let mut next_original = 0usize;
+
+    for (ch, change) in input.nfc() {
+        let consumed = if change <= 0 {
+            1usize.saturating_add(change.unsigned_abs())
+        } else {
+            0
+        };
+        let available = original.len().saturating_sub(next_original);
+        let consumed = consumed.min(available);
+        let origin = if consumed > 0 {
+            let first = original[next_original];
+            next_original += consumed;
+            // HF's normalization alignment attributes a composition to the
+            // first original scalar and drops removed combining scalars from
+            // token offsets.
+            first
+        } else if next_original > 0 {
+            original[next_original - 1]
+        } else {
+            original.first().copied().unwrap_or(Offset {
+                start: base,
+                end: base,
+            })
+        };
+        text.push(ch);
+        byte_origins.extend(std::iter::repeat(origin).take(ch.len_utf8()));
+    }
+
+    NormalizedSegment { text, byte_origins }
+}
+
+/// Match HF ByteLevel offsets: when a Unicode scalar is represented by
+/// multiple byte tokens, every such token receives that scalar's full source
+/// byte range.
+pub fn utf8_aligned_offset(text: &str, start: usize, end: usize) -> Offset {
+    if start == end {
+        return Offset { start, end };
+    }
+    let mut aligned_start = start;
+    while aligned_start > 0 && !text.is_char_boundary(aligned_start) {
+        aligned_start -= 1;
+    }
+    let mut aligned_end = end;
+    while aligned_end < text.len() && !text.is_char_boundary(aligned_end) {
+        aligned_end += 1;
+    }
+    Offset {
+        start: aligned_start,
+        end: aligned_end,
     }
 }
 

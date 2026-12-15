@@ -7,10 +7,10 @@ authors.workspace = true
 license.workspace = true
 repository.workspace = true
 homepage.workspace = true
-description = "Correctness-gated, memory-efficient GLM-5.2 token counting"
+description = "Correctness-gated, memory-efficient token counting for pinned LLM tokenizers"
 documentation = "https://docs.rs/dstok"
 readme = "README.md"
-keywords = ["tokenizer", "bpe", "glm", "llm", "inference"]
+keywords = ["tokenizer", "bpe", "deepseek", "qwen", "llm"]
 categories = ["text-processing"]
 # Patterns are anchored with a leading `/`. Unanchored patterns match at any
 # depth, which would sweep in fixture and benchmark files that must not ship.

@@ -1,4 +1,4 @@
-use dstok_model::loader::load_glm52_path;
+use dstok_model::loader::{load_deepseek_v41_flash_path, load_glm52_path};
 use serde::Serialize;
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::hint::black_box;
@@ -46,19 +46,21 @@ fn main() {
     );
 
     let root = workspace_root();
-    let tokenizer_path = root.join("fixtures/glm-5.2/tokenizer.json");
+    let tokenizer_path = root
+        .join("fixtures")
+        .join(args.profile)
+        .join("tokenizer.json");
     if let Some(probe) = args.probe.as_deref() {
         run_isolated_rss_probe(probe, &args, &tokenizer_path);
         return;
     }
-    let artifact =
-        load_glm52_path(path_string(&tokenizer_path)).expect("load pinned GLM-5.2 artifact");
+    let artifact = args.load(&tokenizer_path);
     let hf = tokenizers::Tokenizer::from_file(&tokenizer_path)
         .unwrap_or_else(|error| panic!("load HF tokenizer: {error}"));
 
     let mut workloads = Vec::new();
     for target_tokens in &args.targets {
-        let rendered = render_coding_history(target_tokens.saturating_mul(4), args.turns);
+        let rendered = args.render(*target_tokens);
         let hf_ids = hf
             .encode_fast(rendered.as_str(), false)
             .expect("HF verification encode")
@@ -92,7 +94,7 @@ fn main() {
             args.iterations,
             || {},
             || {
-                let prompt = render_coding_history(target_tokens.saturating_mul(4), args.turns);
+                let prompt = args.render(*target_tokens);
                 hf.encode_fast(black_box(prompt.as_str()), false)
                     .expect("HF render-plus-encode")
                     .len()
@@ -138,7 +140,7 @@ fn main() {
             args.iterations,
             || {},
             || {
-                let prompt = render_coding_history(target_tokens.saturating_mul(4), args.turns);
+                let prompt = args.render(*target_tokens);
                 dstok_fast::count(&artifact, black_box(&prompt))
             },
         ));
@@ -156,7 +158,13 @@ fn main() {
             }
         }
 
-        let prefix_lengths = [25usize, 50, 75, 100].map(|percent| rendered.len() * percent / 100);
+        let prefix_lengths = [25usize, 50, 75, 100].map(|percent| {
+            let mut end = rendered.len() * percent / 100;
+            while !rendered.is_char_boundary(end) {
+                end -= 1;
+            }
+            end
+        });
         measurements.push(measure(
             HF_LABEL,
             "append-only-full-recount",
@@ -231,7 +239,7 @@ fn main() {
 
     let report = Report {
         schema_version: 2,
-        profile: "glm-5.2",
+        profile: args.profile,
         oracle: "huggingface/tokenizers 0.23.1 encode_fast",
         hardware: Hardware {
             architecture: std::env::consts::ARCH,
@@ -245,7 +253,11 @@ fn main() {
         iterations: args.iterations,
         methodology: vec![
             "All token IDs are compared with HF before timing.",
-            "Inputs are already-rendered coding-agent histories.",
+            if args.input.is_some() {
+                "Input is a UTF-8 file read before timing. Render scenarios copy the text."
+            } else {
+                "Inputs are already-rendered coding-agent histories."
+            },
             "Cold cache is invalidated before every timed sample.",
             "Append-only starts cold, then fully recounts 25/50/75/100 percent while reusing exact unchanged text segments.",
             "Allocation counters are process-global deltas during each row.",
@@ -267,13 +279,29 @@ fn main() {
 
 fn run_isolated_rss_probe(probe: &str, args: &Args, tokenizer_path: &Path) {
     let requested_tokens = *args.targets.first().expect("one probe target");
-    let rendered = render_coding_history(requested_tokens.saturating_mul(4), args.turns);
+    let generated;
+    let rendered = match &args.input {
+        Some(input) => input,
+        None => {
+            generated = args.render(requested_tokens);
+            &generated
+        }
+    };
+    let threads = if matches!(probe, "dstok" | "dstok-once") {
+        args.threads[0].max(1)
+    } else {
+        1
+    };
     let started = Instant::now();
     let tokens = match probe {
-        "dstok" => {
-            let artifact =
-                load_glm52_path(path_string(tokenizer_path)).expect("load dstok artifact");
-            black_box(dstok_fast::count(&artifact, black_box(&rendered)))
+        "dstok" | "dstok-once" => {
+            let artifact = args.load(tokenizer_path);
+            let count = if probe == "dstok-once" {
+                dstok_fast::count_once
+            } else {
+                dstok_fast::count_parallel
+            };
+            black_box(count(&artifact, black_box(rendered), threads))
         }
         "hf" => {
             let tokenizer = tokenizers::Tokenizer::from_file(tokenizer_path)
@@ -283,11 +311,12 @@ fn run_isolated_rss_probe(probe: &str, args: &Args, tokenizer_path: &Path) {
                 .expect("HF RSS probe encode");
             black_box(encoding.len())
         }
-        other => panic!("unknown RSS probe: {other}; expected dstok or hf"),
+        other => panic!("unknown RSS probe: {other}; expected dstok, dstok-once or hf"),
     };
     let report = RssProbeReport {
         schema_version: 2,
         implementation: probe,
+        threads,
         requested_tokens,
         actual_tokens: tokens,
         rendered_bytes: rendered.len(),
@@ -295,7 +324,7 @@ fn run_isolated_rss_probe(probe: &str, args: &Args, tokenizer_path: &Path) {
         peak_rss_bytes: peak_rss_bytes(),
         cache_max_bytes: args.cache_bytes,
         segment_cache_max_bytes: args.segment_cache_bytes,
-        parity_manifest: "fixtures/glm-5.2/conformance.json",
+        parity_manifest: format!("fixtures/{}/conformance.json", args.profile),
     };
     let mut json = serde_json::to_string_pretty(&report).expect("serialize RSS probe");
     json.push('\n');
@@ -404,11 +433,11 @@ fn workspace_root() -> PathBuf {
         .to_path_buf()
 }
 
-fn path_string(path: &Path) -> &str {
-    path.to_str().expect("workspace path is valid UTF-8")
-}
+const FLASH: &str = "deepseek-v4.1-flash";
 
 struct Args {
+    profile: &'static str,
+    input: Option<String>,
     targets: Vec<usize>,
     iterations: usize,
     turns: usize,
@@ -420,7 +449,33 @@ struct Args {
 }
 
 impl Args {
+    fn load(&self, path: &Path) -> dstok_model::Artifact {
+        match self.profile {
+            FLASH => load_deepseek_v41_flash_path(path),
+            _ => load_glm52_path(path),
+        }
+        .expect("load pinned benchmark artifact")
+    }
+
+    fn render(&self, target_tokens: usize) -> String {
+        if let Some(input) = &self.input {
+            return input.clone();
+        }
+        let history = render_coding_history(target_tokens.saturating_mul(4), self.turns);
+        if self.profile == FLASH {
+            history
+                .replace("<|system|>", "<｜begin▁of▁sentence｜><｜System｜>")
+                .replace("<|user|>", "<｜User｜>")
+                .replace("<|assistant|>", "<｜Assistant｜>")
+                .replace("<|observation|>", "<｜tool▁output▁begin｜>")
+        } else {
+            history
+        }
+    }
+
     fn parse() -> Self {
+        let mut profile = "glm-5.2";
+        let mut input = None;
         let mut full = false;
         let mut targets = None;
         let mut iterations = None;
@@ -434,6 +489,19 @@ impl Args {
         let mut index = 0;
         while index < arguments.len() {
             match arguments[index].as_str() {
+                "--profile" => {
+                    index += 1;
+                    profile = match arguments[index].as_str() {
+                        "glm-5.2" => "glm-5.2",
+                        FLASH => FLASH,
+                        other => panic!("unknown benchmark profile: {other}"),
+                    };
+                }
+                "--input" => {
+                    index += 1;
+                    input =
+                        Some(std::fs::read_to_string(&arguments[index]).expect("UTF-8 input file"));
+                }
                 "--full" => full = true,
                 "--targets" => {
                     index += 1;
@@ -472,6 +540,13 @@ impl Args {
             }
             index += 1;
         }
+        if input.is_some() {
+            assert!(
+                !full && targets.is_none(),
+                "--input supplies its own workload"
+            );
+            targets = Some(vec![0]);
+        }
         let targets = targets.unwrap_or_else(|| {
             if full {
                 vec![1_500_000, 5_000_000, 10_000_000, 20_000_000]
@@ -481,6 +556,8 @@ impl Args {
         });
         let iterations = iterations.unwrap_or(if full { 1 } else { 5 });
         Self {
+            profile,
+            input,
             targets,
             iterations: iterations.max(1),
             turns,
@@ -548,6 +625,7 @@ struct Measurement {
 struct RssProbeReport<'a> {
     schema_version: u32,
     implementation: &'a str,
+    threads: usize,
     requested_tokens: usize,
     actual_tokens: usize,
     rendered_bytes: usize,
@@ -555,5 +633,5 @@ struct RssProbeReport<'a> {
     peak_rss_bytes: u64,
     cache_max_bytes: u64,
     segment_cache_max_bytes: u64,
-    parity_manifest: &'static str,
+    parity_manifest: String,
 }

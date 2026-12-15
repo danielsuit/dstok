@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "profile": "deepseek-v4.1-flash",
+  "status": "passing",
+  "artifact": {
+    "sha256": "c90dfa01249db1be4245780a052ede752e1361c612ac6d08e2bdada7d599476b",
+    "blake3": "9da68e15a1d93aa3884c6e178a101012617d30632ec97c9de40a6b6d025580cf",
+    "bytes": 6367257,
+    "vocab_size": 129280,
+    "merge_rules": 127741,
+    "added_tokens": 1283
+  },
+  "oracle": {
+    "implementation": "huggingface/tokenizers",
+    "version": "0.23.1",
+    "regex_backend": "onig",
+    "interface": "encode(add_special_tokens=false)"
+  },
+  "assertions": [
+    "Streaming spans match the three sequential Oniguruma Split patterns",
+    "Ranked BPE reproduces the exact ID for all 127997 ordinary tokens",
+    "V4 and V4.1 added-token IDs and special flags remain isolated",
+    "Token IDs and byte offsets equal HF on ASCII and Unicode prompts",
+    "Serial, parallel and repeated counts equal the HF token length"
+  ]
+}

@@ -339,8 +339,10 @@ version = "0.1.0"
 dependencies = [
  "aho-corasick",
  "dstok-model",
+ "memchr",
  "onig",
  "smallvec",
+ "unicode-normalization-alignments",
 ]
 
 [[package]]
@@ -351,6 +353,7 @@ version = "0.1.0"
 name = "dstok-fast"
 version = "0.1.0"
 dependencies = [
+ "ahash",
  "dstok-core",
  "dstok-model",
  "moka",
@@ -374,6 +377,7 @@ dependencies = [
 name = "dstok-model"
 version = "0.1.0"
 dependencies = [
+ "ahash",
  "blake3",
  "serde",
  "serde_json",

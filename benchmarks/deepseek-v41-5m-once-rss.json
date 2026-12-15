@@ -1,0 +1,13 @@
+{
+  "schema_version": 2,
+  "implementation": "dstok-once",
+  "threads": 8,
+  "requested_tokens": 0,
+  "actual_tokens": 5000000,
+  "rendered_bytes": 17543886,
+  "elapsed_ms": 185.943041,
+  "peak_rss_bytes": 84819968,
+  "cache_max_bytes": 67108864,
+  "segment_cache_max_bytes": 134217728,
+  "parity_manifest": "fixtures/deepseek-v4.1-flash/conformance.json"
+}

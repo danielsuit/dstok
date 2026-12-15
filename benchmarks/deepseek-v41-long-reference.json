@@ -1,0 +1,149 @@
+{
+  "schema_version": 2,
+  "profile": "deepseek-v4.1-flash",
+  "oracle": "huggingface/tokenizers 0.23.1 encode_fast",
+  "hardware": {
+    "architecture": "aarch64",
+    "operating_system": "macos",
+    "logical_cpus": 11
+  },
+  "cache_max_bytes": 67108864,
+  "segment_cache_max_bytes": 134217728,
+  "iterations": 7,
+  "methodology": [
+    "All token IDs are compared with HF before timing.",
+    "Inputs are already-rendered coding-agent histories.",
+    "Cold cache is invalidated before every timed sample.",
+    "Append-only starts cold, then fully recounts 25/50/75/100 percent while reusing exact unchanged text segments.",
+    "Allocation counters are process-global deltas during each row.",
+    "Peak RSS is the process high-water mark at row completion.",
+    "Speedups use the matching HF encode, render, or append scenario."
+  ],
+  "workloads": [
+    {
+      "requested_tokens": 100000,
+      "actual_tokens": 113871,
+      "rendered_bytes": 441614,
+      "ids_verified": true,
+      "measurements": [
+        {
+          "implementation": "hf-0.23.1",
+          "scenario": "encode-fast",
+          "threads": 1,
+          "tokens": 113871,
+          "p50_ms": 108.297125,
+          "p95_ms": 110.197709,
+          "p99_ms": 110.197709,
+          "allocated_bytes": 1666541492,
+          "allocations": 8935508,
+          "peak_rss_bytes": 195641344,
+          "speedup_vs_hf_p50": 1.0
+        },
+        {
+          "implementation": "hf-0.23.1",
+          "scenario": "render-plus-encode",
+          "threads": 1,
+          "tokens": 113871,
+          "p50_ms": 107.856667,
+          "p95_ms": 108.695625,
+          "p99_ms": 108.695625,
+          "allocated_bytes": 1712844147,
+          "allocations": 8937370,
+          "peak_rss_bytes": 199098368,
+          "speedup_vs_hf_p50": 1.0
+        },
+        {
+          "implementation": "dstok-core",
+          "scenario": "count-only",
+          "threads": 1,
+          "tokens": 113871,
+          "p50_ms": 99.557958,
+          "p95_ms": 106.355125,
+          "p99_ms": 106.355125,
+          "allocated_bytes": 28439096,
+          "allocations": 3641,
+          "peak_rss_bytes": 199098368,
+          "speedup_vs_hf_p50": 1.0877796931110217
+        },
+        {
+          "implementation": "dstok-fast",
+          "scenario": "count-cold-cache",
+          "threads": 1,
+          "tokens": 113871,
+          "p50_ms": 47.398667,
+          "p95_ms": 48.112667,
+          "p99_ms": 48.112667,
+          "allocated_bytes": 53289724,
+          "allocations": 56587,
+          "peak_rss_bytes": 199098368,
+          "speedup_vs_hf_p50": 2.2848137269345568
+        },
+        {
+          "implementation": "dstok-fast",
+          "scenario": "count-warm-cache",
+          "threads": 1,
+          "tokens": 113871,
+          "p50_ms": 0.361584,
+          "p95_ms": 0.510542,
+          "p99_ms": 0.510542,
+          "allocated_bytes": 1003072,
+          "allocations": 100,
+          "peak_rss_bytes": 199098368,
+          "speedup_vs_hf_p50": 299.50751415991857
+        },
+        {
+          "implementation": "dstok-fast",
+          "scenario": "ids-only-warm-cache",
+          "threads": 1,
+          "tokens": 113871,
+          "p50_ms": 48.113084,
+          "p95_ms": 48.830542,
+          "p99_ms": 48.830542,
+          "allocated_bytes": 43826496,
+          "allocations": 9085,
+          "peak_rss_bytes": 199098368,
+          "speedup_vs_hf_p50": 2.2508872014938803
+        },
+        {
+          "implementation": "dstok-fast",
+          "scenario": "render-plus-count-warm-cache",
+          "threads": 1,
+          "tokens": 113871,
+          "p50_ms": 0.766041,
+          "p95_ms": 0.997084,
+          "p99_ms": 0.997084,
+          "allocated_bytes": 47305727,
+          "allocations": 1962,
+          "peak_rss_bytes": 199098368,
+          "speedup_vs_hf_p50": 140.7975121436059
+        },
+        {
+          "implementation": "hf-0.23.1",
+          "scenario": "append-only-full-recount",
+          "threads": 1,
+          "tokens": 284967,
+          "p50_ms": 269.050625,
+          "p95_ms": 275.203458,
+          "p99_ms": 275.203458,
+          "allocated_bytes": 4228252836,
+          "allocations": 22360737,
+          "peak_rss_bytes": 204947456,
+          "speedup_vs_hf_p50": 1.0
+        },
+        {
+          "implementation": "dstok-fast",
+          "scenario": "append-only-full-recount",
+          "threads": 1,
+          "tokens": 284967,
+          "p50_ms": 48.327208,
+          "p95_ms": 49.622792,
+          "p99_ms": 49.622792,
+          "allocated_bytes": 55812936,
+          "allocations": 57780,
+          "peak_rss_bytes": 204947456,
+          "speedup_vs_hf_p50": 5.567270201084243
+        }
+      ]
+    }
+  ]
+}

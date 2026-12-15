@@ -19,15 +19,18 @@ Load one `Tokenizer` during process startup and share clones of it:
 use dstok::Tokenizer;
 use std::sync::Arc;
 
-let tokenizer = Arc::new(Tokenizer::from_file("/assets/glm-5.2/tokenizer.json")?);
+let tokenizer = Arc::new(Tokenizer::from_file("/assets/model/tokenizer.json")?);
 # Ok::<(), dstok::LoadError>(())
 ```
 
 Loading verifies the exact artifact. A failure should stop startup rather than
 fall back to an unverified tokenizer.
 
-The caller must render the GLM chat template first. Cache keys and counts apply
-to that rendered UTF-8 string, not the request JSON.
+The caller must render the matching model chat template first. Cache keys and
+counts apply to that rendered UTF-8 string, not the request JSON. Pin the
+template or renderer to the same upstream release as the model. For V4.1 Flash,
+use the renderer from the [matching upstream revision](../fixtures/deepseek-v4.1-flash/SOURCE.md).
+The local V4 renderers belong to the older V4 profile.
 
 ## Async servers
 

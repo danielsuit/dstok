@@ -7,14 +7,15 @@ authors.workspace = true
 license.workspace = true
 repository.workspace = true
 homepage.workspace = true
-description = "Bounded-cache, count-only GLM-5.2 tokenizer for dstok"
+description = "Bounded-cache, count-only tokenizer for dstok"
 documentation = "https://docs.rs/dstok-fast"
 readme = "README.md"
-keywords = ["tokenizer", "bpe", "glm", "llm", "inference"]
+keywords = ["tokenizer", "bpe", "deepseek", "qwen", "llm"]
 categories = ["text-processing"]
 include = ["/src/**", "/tests/**", "/README.md", "/LICENSE-*"]
 
 [dependencies]
+ahash = "0.8.12"
 smallvec.workspace = true
 rayon.workspace = true
 dstok-core = { version = "0.1.0", path = "../dstok-core" }

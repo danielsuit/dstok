@@ -1,0 +1,160 @@
+{
+  "arch": "aarch64",
+  "fastokens": {
+    "iterations": 9,
+    "rows": [
+      {
+        "bytes": 346514,
+        "encode_p50_ms": 0.964417,
+        "sha256": "2cfbe20abc8f0b30fd664070748cc28ed9f6633387698c27a3653c3c6daa0f23",
+        "tokens": 100000
+      },
+      {
+        "bytes": 3511758,
+        "encode_p50_ms": 10.344625,
+        "sha256": "091fc935fa962418fc608f91701be9e49b502c9604f1fd723afa0f6b5f16c893",
+        "tokens": 1000000
+      },
+      {
+        "bytes": 8812696,
+        "encode_p50_ms": 25.796208,
+        "sha256": "ffa46fc26974c8f68c6dbc04ad4cd812e5034ce7ae3c5618d83dbb6217e6acff",
+        "tokens": 2500000
+      },
+      {
+        "bytes": 17543886,
+        "encode_p50_ms": 54.794916,
+        "sha256": "8d20c5cfde05cd7dfe443944646441c8ba70add7379a9d34b1d33af282854ff6",
+        "tokens": 5000000
+      }
+    ],
+    "version": "0.3.7",
+    "workload": "history"
+  },
+  "iterations": 9,
+  "logical_cpus": 11,
+  "os": "macos",
+  "profile": "deepseek-v4.1-flash",
+  "rows": [
+    {
+      "bytes": 346514,
+      "cold_p50_ms": 0.182917,
+      "first_once_ms": 0.096958,
+      "ids_verified": true,
+      "once_p50_ms": 0.072333,
+      "requested_workers": 1,
+      "tokens": 100000,
+      "warm_p50_ms": 0.106334
+    },
+    {
+      "bytes": 346514,
+      "cold_p50_ms": 0.157167,
+      "first_once_ms": 0.219334,
+      "ids_verified": true,
+      "once_p50_ms": 0.075542,
+      "requested_workers": 4,
+      "tokens": 100000,
+      "warm_p50_ms": 0.060625000000000005
+    },
+    {
+      "bytes": 346514,
+      "cold_p50_ms": 0.13170900000000002,
+      "first_once_ms": 0.25387499999999996,
+      "ids_verified": true,
+      "once_p50_ms": 0.057959,
+      "requested_workers": 8,
+      "tokens": 100000,
+      "warm_p50_ms": 0.073458
+    },
+    {
+      "bytes": 3511758,
+      "cold_p50_ms": 1.768,
+      "first_once_ms": 0.680334,
+      "ids_verified": true,
+      "once_p50_ms": 0.646667,
+      "requested_workers": 1,
+      "tokens": 1000000,
+      "warm_p50_ms": 1.032416
+    },
+    {
+      "bytes": 3511758,
+      "cold_p50_ms": 0.5714579999999999,
+      "first_once_ms": 0.487917,
+      "ids_verified": true,
+      "once_p50_ms": 0.20249999999999999,
+      "requested_workers": 4,
+      "tokens": 1000000,
+      "warm_p50_ms": 0.29125
+    },
+    {
+      "bytes": 3511758,
+      "cold_p50_ms": 0.57425,
+      "first_once_ms": 0.37012500000000004,
+      "ids_verified": true,
+      "once_p50_ms": 0.187416,
+      "requested_workers": 8,
+      "tokens": 1000000,
+      "warm_p50_ms": 0.33787500000000004
+    },
+    {
+      "bytes": 8812696,
+      "cold_p50_ms": 4.444,
+      "first_once_ms": 1.707458,
+      "ids_verified": true,
+      "once_p50_ms": 1.632291,
+      "requested_workers": 1,
+      "tokens": 2500000,
+      "warm_p50_ms": 2.85725
+    },
+    {
+      "bytes": 8812696,
+      "cold_p50_ms": 1.392166,
+      "first_once_ms": 0.762333,
+      "ids_verified": true,
+      "once_p50_ms": 0.5061669999999999,
+      "requested_workers": 4,
+      "tokens": 2500000,
+      "warm_p50_ms": 0.7505
+    },
+    {
+      "bytes": 8812696,
+      "cold_p50_ms": 1.3975000000000002,
+      "first_once_ms": 0.5551659999999999,
+      "ids_verified": true,
+      "once_p50_ms": 0.360042,
+      "requested_workers": 8,
+      "tokens": 2500000,
+      "warm_p50_ms": 0.837292
+    },
+    {
+      "bytes": 17543886,
+      "cold_p50_ms": 9.392292,
+      "first_once_ms": 3.72675,
+      "ids_verified": true,
+      "once_p50_ms": 3.3392500000000003,
+      "requested_workers": 1,
+      "tokens": 5000000,
+      "warm_p50_ms": 6.091374999999999
+    },
+    {
+      "bytes": 17543886,
+      "cold_p50_ms": 2.85025,
+      "first_once_ms": 1.35175,
+      "ids_verified": true,
+      "once_p50_ms": 0.888583,
+      "requested_workers": 4,
+      "tokens": 5000000,
+      "warm_p50_ms": 1.782542
+    },
+    {
+      "bytes": 17543886,
+      "cold_p50_ms": 2.363458,
+      "first_once_ms": 0.842125,
+      "ids_verified": true,
+      "once_p50_ms": 0.720666,
+      "requested_workers": 8,
+      "tokens": 5000000,
+      "warm_p50_ms": 1.650833
+    }
+  ]
+}

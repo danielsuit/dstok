@@ -1,2 +1,5 @@
 fixtures/glm-5.2/tokenizer.json -diff linguist-generated=true
+fixtures/deepseek-v4-flash/tokenizer.json -diff linguist-generated=true
+fixtures/deepseek-v4.1-flash/tokenizer.json -diff linguist-generated=true
+fixtures/qwen3.8-27b/tokenizer.json -diff linguist-generated=true
 benchmarks/*.json -diff linguist-generated=true

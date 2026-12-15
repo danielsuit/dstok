@@ -174,8 +174,9 @@ proptest! {
 }
 
 // ---------------------------------------------------------------------------
-// Offset coverage: offsets are monotonic, non-overlapping, and exactly
-// cover the input bytes (byte-level BPE has no normalization drops).
+// Offset coverage: offsets are monotonic and exactly cover the input bytes.
+// HF ByteLevel gives every byte-token belonging to one multibyte Unicode
+// scalar that scalar's full range, so adjacent token offsets may overlap.
 // ---------------------------------------------------------------------------
 proptest! {
     #[test]
@@ -183,12 +184,16 @@ proptest! {
         let art = synth();
         let enc = fast::encode(&art, &s);
         let n = s.len();
+        let mut prev_start: usize = 0;
         let mut prev_end: usize = 0;
         prop_assert!(enc.offsets.len() == enc.ids.len(), "offsets/ids length mismatch");
         for o in enc.offsets.iter() {
-            prop_assert!(o.start == prev_end, "offset not contiguous: prev_end={} start={}", prev_end, o.start);
+            prop_assert!(o.start >= prev_start, "offset start moved backwards");
+            prop_assert!(o.start <= prev_end, "offsets leave a gap: prev_end={} start={}", prev_end, o.start);
+            prop_assert!(o.end >= prev_end, "offset end moved backwards");
             prop_assert!(o.end >= o.start, "offset inverted");
             prop_assert!(o.end <= n, "offset past input end");
+            prev_start = o.start;
             prev_end = o.end;
         }
         prop_assert!(prev_end == n, "offsets do not cover the whole input");

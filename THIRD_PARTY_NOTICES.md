@@ -19,13 +19,37 @@ published `dstok` crate archive.
 Exact provenance and the local digest are recorded in
 `fixtures/glm-5.2/SOURCE.md`.
 
+## DeepSeek-V4-Flash tokenizer and renderer fixtures
+
+`fixtures/deepseek-v4-flash/tokenizer.json`, `tokenizer_config.json`, and
+`encoding_dsv4.py` come from the official
+[`deepseek-ai/DeepSeek-V4-Flash`](https://huggingface.co/deepseek-ai/DeepSeek-V4-Flash)
+repository at the revision recorded in its `SOURCE.md`. The source repository
+declares the MIT license. `encoding_dsv4_0731.py` comes from the official
+[`deepseek-ai/DeepSeek-V4-Flash-0731`](https://huggingface.co/deepseek-ai/DeepSeek-V4-Flash-0731)
+repository and is pinned separately in the same provenance record.
+
+## DeepSeek-V4.1-Flash tokenizer fixture
+
+The [V4.1 tokenizer](fixtures/deepseek-v4.1-flash/SOURCE.md) comes from
+[DeepSeek-V4.1-Flash-1214](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214).
+Its [MIT license](fixtures/deepseek-v4.1-flash/LICENSE) accompanies the fixture.
+
+## Qwen3.8-27B tokenizer and chat-template fixtures
+
+`fixtures/qwen3.8-27b/tokenizer.json`, `tokenizer_config.json`, and
+`chat_template.jinja` come from the official
+[`Qwen/Qwen3.8-27B`](https://huggingface.co/Qwen/Qwen3.8-27B) repository at the
+revision recorded in its `SOURCE.md`. The source repository declares the
+Apache-2.0 license.
+
 ## Pre-tokenizer regex
 
 `dstok_model::config::GLM52_SPLIT_REGEX` reproduces the pinned artifact's
 `Split` pattern verbatim, because any deviation changes token IDs. The pattern
 is the byte-level pre-tokenizer regex introduced by Llama 3 and reused
-unchanged by many later BPE tokenizers; it is not original to GLM-5.2. This is
-the only upstream literal contained in the published crate archives.
+unchanged by many later BPE tokenizers; it is not original to GLM-5.2. The
+DeepSeek and Qwen patterns also come from their pinned tokenizer files.
 
 ## Conformance oracle
 

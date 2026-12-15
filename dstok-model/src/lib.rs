@@ -1,8 +1,7 @@
 //! # dstok-model — verified tokenizer artifacts and configuration
 //!
-//! The production loader supports one artifact: the exact pinned GLM-5.2
-//! Hugging Face tokenizer JSON. Internal types are structured for other
-//! formats, but those formats are not part of the supported package contract.
+//! The production loader accepts only exact, hash-pinned Hugging Face
+//! tokenizer artifacts for the supported model profiles.
 //!
 //! Every artifact records its source format, version, and BLAKE3 digest so a
 //! silently mutated vocabulary can be rejected.
@@ -20,9 +19,9 @@ pub mod merges;
 pub mod vocab;
 
 pub use config::{
-    AddedToken, BpeConfig, ByteLevelConfig, DecoderKind, Padding, PostProcessorKind,
-    PreTokenizerKind, SplitBehavior, SplitConfig, SplitPattern, TokenizerConfig, TokenizerProfile,
-    Truncation,
+    AddedToken, BpeConfig, ByteLevelConfig, DecoderKind, NormalizerKind, Padding,
+    PostProcessorKind, PreTokenizerKind, SplitBehavior, SplitConfig, SplitPattern, TokenizerConfig,
+    TokenizerProfile, Truncation,
 };
 pub use family::{Family, ModelId, GPT2_REGEX, LLAMA3_REGEX};
 pub use merges::Merges;

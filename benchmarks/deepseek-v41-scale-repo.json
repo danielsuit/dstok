@@ -1,0 +1,52 @@
+{
+  "arch": "aarch64",
+  "fastokens": {
+    "iterations": 9,
+    "rows": [
+      {
+        "bytes": 257647,
+        "encode_p50_ms": 0.677333,
+        "sha256": "846107e1ea0b2741d61c261fa7170f2a6fc9381208df58b02869d8e3d72081d1",
+        "tokens": 70013
+      }
+    ],
+    "version": "0.3.7",
+    "workload": "files"
+  },
+  "iterations": 9,
+  "logical_cpus": 11,
+  "os": "macos",
+  "profile": "deepseek-v4.1-flash",
+  "rows": [
+    {
+      "bytes": 257647,
+      "cold_p50_ms": 3.412916,
+      "first_once_ms": 4.202042,
+      "ids_verified": true,
+      "once_p50_ms": 3.118834,
+      "requested_workers": 1,
+      "tokens": 70013,
+      "warm_p50_ms": 0.044125000000000004
+    },
+    {
+      "bytes": 257647,
+      "cold_p50_ms": 1.171375,
+      "first_once_ms": 1.215625,
+      "ids_verified": true,
+      "once_p50_ms": 1.035208,
+      "requested_workers": 4,
+      "tokens": 70013,
+      "warm_p50_ms": 0.045209
+    },
+    {
+      "bytes": 257647,
+      "cold_p50_ms": 0.767333,
+      "first_once_ms": 0.8506670000000001,
+      "ids_verified": true,
+      "once_p50_ms": 0.650625,
+      "requested_workers": 8,
+      "tokens": 70013,
+      "warm_p50_ms": 0.090792
+    }
+  ]
+}

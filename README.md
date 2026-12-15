@@ -1,11 +1,11 @@
 # dstok
 
-Exact, memory-efficient token counting for a pinned production GLM-5.2
-tokenizer.
+Exact, memory-efficient token counting for pinned production tokenizers.
 
-`dstok` is deliberately narrow: it supports one hash-verified tokenizer
-artifact and treats Hugging Face `tokenizers` 0.23.1 with Oniguruma as the
-correctness oracle. Unknown or modified artifacts fail closed.
+`dstok` supports exact hash-verified artifacts for GLM-5.2, DeepSeek-V4-Flash,
+DeepSeek-V4.1-Flash, and Qwen3.8-27B. It uses Hugging Face `tokenizers` 0.23.1
+with Oniguruma as the correctness oracle. Unknown or modified artifacts fail
+closed.
 
 ## Status
 
@@ -23,17 +23,17 @@ graph.
 
 ## Supported contract
 
-- Tokenizer: only the exact GLM-5.2 artifact recorded in
-  `fixtures/glm-5.2/conformance.json`.
+- Tokenizers: only the exact artifacts recorded in `fixtures/*/conformance.json`.
 - Input: an already-rendered UTF-8 prompt.
-- Output: token counts or token IDs exactly equal to HF 0.23.1
-  `encode_fast(..., add_special_tokens=false)`.
+- Output: token counts, token IDs, and byte offsets equal to HF 0.23.1
+  `encode(..., add_special_tokens=false)`.
 - Minimum Rust version: 1.85.
 - Tested targets: Linux x86_64, Linux AArch64, and macOS AArch64.
 
-Chat-template rendering is intentionally outside this package. Generic
-GPT/Llama/Qwen support, arbitrary HF tokenizer JSON, and incremental token
-emission are not advertised.
+Chat-template rendering remains outside the Rust API. The exact upstream Qwen
+Jinja template and DeepSeek V4 Python renderers (original and 0731 releases)
+are pinned beside their tokenizer fixtures. Arbitrary HF tokenizer JSON is not
+accepted.
 
 ## Quick start
 
@@ -64,12 +64,41 @@ cargo run --example count -- \
   fixtures/glm-5.2/tokenizer.json '<|user|>hello<|assistant|>'
 ```
 
+### DeepSeek V4.1 Flash
+
+Load the [pinned tokenizer](fixtures/deepseek-v4.1-flash/SOURCE.md) with the
+same API. Its digest selects the V4.1 path automatically for the original,
+1017 and 1214 releases. The input is rendered text, including any literal
+markers. Image processing and image token accounting are outside this API.
+
+```sh
+cargo run --release --example count -- \
+  fixtures/deepseek-v4.1-flash/tokenizer.json '<｜System｜>Be brief.<｜User｜>Hi<｜Assistant｜>'
+```
+
+For a large input you plan to count once, use
+`tokenizer.count_once(rendered_prompt, 8)`. It skips reading and writing
+the shared token caches. For repeated prompts or growing histories, use
+`tokenizer.count_parallel(rendered_prompt, 8)` to reuse complete unchanged
+segments. Both methods use up to eight workers in this example. They share
+a worker pool for calls of the same size and run short prompts serially.
+See the [Flash benchmarks](benchmarks/README.md#deepseek-v41-flash) for
+exact counts up to five million tokens.
+
+V4.1 scans ASCII directly and confines Oniguruma to regions that contain
+Unicode. `encode_ids` uses up to eight workers on large Flash inputs,
+then joins their ID buffers in input order. It reuses IDs already written
+within each range. Counting stores just the length for short pretokens.
+Single-token matches use the verified vocabulary directly.
+Setting `DSTOK_CACHE_MAX_BYTES=0` disables pretoken reuse.
+
 ## Why segment caching is exact
 
 Byte-pair encoding is not additive across arbitrary strings. `dstok` therefore
 does not cache logical messages, fixed-size chunks, or guessed prefixes.
 
-The count path first performs the same added-token extraction as HF. It caches
+The count path first performs the same added-token extraction as HF. For the
+non-normalizing GLM and DeepSeek profiles, it caches
 only the complete ordinary-text segments produced by that tokenizer step.
 Each key contains:
 
@@ -93,10 +122,12 @@ should be considered in multi-tenant privacy reviews.
 
 ## Correctness
 
-The production gate compares complete IDs—not only counts—with HF 0.23.1:
+The production gate compares complete IDs and offsets—not only counts—with HF
+0.23.1:
 
 ```sh
 cargo run -p xtask -- parity-glm52
+cargo test -p dstok-oracle --test multi_profile_parity --test deepseek_v41_flash
 cargo test --workspace --all-targets
 cargo clippy --workspace --all-targets -- -D warnings
 ```
@@ -104,7 +135,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 Coverage includes frozen gateway prompts, arbitrary Unicode, malformed and
 overlapping added-token boundaries, append-only histories, serial/parallel
 determinism, cache reuse, and differential fuzz smoke tests. The generated
-manifest is checked in at `fixtures/glm-5.2/conformance.json`.
+manifests are checked in under `fixtures/`.
 
 For longer differential fuzzing:
 

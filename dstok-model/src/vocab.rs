@@ -34,6 +34,28 @@ pub struct Vocab {
     /// tokens, literal for special tokens. Decode is then one
     /// `extend_from_slice` per id — no per-token UTF-8 decode or hashmap probe.
     decode_bytes: Vec<Box<[u8]>>,
+    /// Optional reverse lookup of decoded ordinary tokens for V4.1 Flash.
+    flash: Option<Box<FlashWords>>,
+}
+
+// An entry is a 17-bit token ID and a short hash tag. Zero is empty
+// because the first three Flash IDs are added tokens. The decoded bytes
+// remain the authority, including on tag collisions.
+#[derive(Clone, Debug)]
+struct FlashWords {
+    hasher: ahash::RandomState,
+    slots: Box<[u32]>,
+}
+
+impl FlashWords {
+    const ID_MASK: u32 = (1 << 17) - 1;
+
+    #[inline]
+    fn bucket(&self, bytes: &[u8]) -> (usize, u32) {
+        let hash = self.hasher.hash_one(bytes);
+        let tag = (hash >> 32) as u32 & !Self::ID_MASK;
+        (hash as usize & (self.slots.len() - 1), tag)
+    }
 }
 
 // Manual `Default`: `#[derive(Default)]` can't handle `byte_to_id`, because
@@ -48,6 +70,7 @@ impl Default for Vocab {
             added: Default::default(),
             byte_to_id: [None; 256],
             decode_bytes: Default::default(),
+            flash: None,
         }
     }
 }
@@ -211,6 +234,44 @@ impl Vocab {
             out.push(decoded.into_vec().into_boxed_slice());
         }
         self.decode_bytes = out;
+    }
+
+    pub(crate) fn prepare_flash_words(&mut self) {
+        let mut words = FlashWords {
+            hasher: ahash::RandomState::new(),
+            slots: vec![0; 1 << 18].into_boxed_slice(),
+        };
+        for id in 3..128_000 {
+            let bytes = self.decode_id(id);
+            if !(2..=32).contains(&bytes.len()) {
+                continue;
+            }
+            let (mut slot, tag) = words.bucket(bytes);
+            while words.slots[slot] != 0 {
+                slot = (slot + 1) & (words.slots.len() - 1);
+            }
+            words.slots[slot] = tag | id;
+        }
+        self.flash = Some(Box::new(words));
+    }
+
+    /// Look up an ordinary token in the pinned Flash index by its raw bytes.
+    /// The index covers lengths 2 through 32. Other profiles have no index.
+    #[inline]
+    pub fn flash_word(&self, bytes: &[u8]) -> Option<crate::TokenId> {
+        let words = self.flash.as_ref()?;
+        let (mut slot, tag) = words.bucket(bytes);
+        loop {
+            let entry = words.slots[slot];
+            if entry == 0 {
+                return None;
+            }
+            let id = entry & FlashWords::ID_MASK;
+            if entry & !FlashWords::ID_MASK == tag && self.decode_id(id) == bytes {
+                return Some(id);
+            }
+            slot = (slot + 1) & (words.slots.len() - 1);
+        }
     }
 
     /// The decoded bytes for a single token id (the inverse-mapped or literal

@@ -1,0 +1,160 @@
+{
+  "arch": "aarch64",
+  "fastokens": {
+    "iterations": 9,
+    "rows": [
+      {
+        "bytes": 343992,
+        "encode_p50_ms": 0.402334,
+        "sha256": "2a936851f1ad93e16d437819af32c47fbbe362ee5c13421db0ce1465f940dcc6",
+        "tokens": 100000
+      },
+      {
+        "bytes": 3487003,
+        "encode_p50_ms": 4.111125,
+        "sha256": "fc7fa0dc9d165c4f04a344c08d1ec39caa790d061325d96d91000325971a807a",
+        "tokens": 1000000
+      },
+      {
+        "bytes": 8750844,
+        "encode_p50_ms": 11.963291,
+        "sha256": "57b264ae9ad78d82d4762fe3203632d1673c20eccfe779e4c7ded2f3d1efbbd4",
+        "tokens": 2500000
+      },
+      {
+        "bytes": 17420418,
+        "encode_p50_ms": 23.460542,
+        "sha256": "421162ab916fb946eba2f0b493e08fbcc8bfeb0e8ced30a023694f63c3ef01aa",
+        "tokens": 5000000
+      }
+    ],
+    "version": "0.3.7",
+    "workload": "plain"
+  },
+  "iterations": 9,
+  "logical_cpus": 11,
+  "os": "macos",
+  "profile": "deepseek-v4.1-flash",
+  "rows": [
+    {
+      "bytes": 343992,
+      "cold_p50_ms": 0.201958,
+      "first_once_ms": 0.12012500000000001,
+      "ids_verified": true,
+      "once_p50_ms": 0.08795900000000001,
+      "requested_workers": 1,
+      "tokens": 100000,
+      "warm_p50_ms": 0.0815
+    },
+    {
+      "bytes": 343992,
+      "cold_p50_ms": 0.145917,
+      "first_once_ms": 0.172709,
+      "ids_verified": true,
+      "once_p50_ms": 0.049,
+      "requested_workers": 4,
+      "tokens": 100000,
+      "warm_p50_ms": 0.06125
+    },
+    {
+      "bytes": 343992,
+      "cold_p50_ms": 0.261875,
+      "first_once_ms": 0.33475,
+      "ids_verified": true,
+      "once_p50_ms": 0.08029099999999999,
+      "requested_workers": 8,
+      "tokens": 100000,
+      "warm_p50_ms": 0.108375
+    },
+    {
+      "bytes": 3487003,
+      "cold_p50_ms": 1.565792,
+      "first_once_ms": 0.8704160000000001,
+      "ids_verified": true,
+      "once_p50_ms": 0.834125,
+      "requested_workers": 1,
+      "tokens": 1000000,
+      "warm_p50_ms": 0.831542
+    },
+    {
+      "bytes": 3487003,
+      "cold_p50_ms": 0.6316660000000001,
+      "first_once_ms": 0.535625,
+      "ids_verified": true,
+      "once_p50_ms": 0.242542,
+      "requested_workers": 4,
+      "tokens": 1000000,
+      "warm_p50_ms": 0.29854200000000003
+    },
+    {
+      "bytes": 3487003,
+      "cold_p50_ms": 0.711584,
+      "first_once_ms": 0.43516699999999997,
+      "ids_verified": true,
+      "once_p50_ms": 0.194792,
+      "requested_workers": 8,
+      "tokens": 1000000,
+      "warm_p50_ms": 0.24675
+    },
+    {
+      "bytes": 8750844,
+      "cold_p50_ms": 4.465,
+      "first_once_ms": 2.073625,
+      "ids_verified": true,
+      "once_p50_ms": 2.0835,
+      "requested_workers": 1,
+      "tokens": 2500000,
+      "warm_p50_ms": 2.1506670000000003
+    },
+    {
+      "bytes": 8750844,
+      "cold_p50_ms": 1.8657089999999998,
+      "first_once_ms": 0.823834,
+      "ids_verified": true,
+      "once_p50_ms": 0.5605410000000001,
+      "requested_workers": 4,
+      "tokens": 2500000,
+      "warm_p50_ms": 0.72975
+    },
+    {
+      "bytes": 8750844,
+      "cold_p50_ms": 1.4935,
+      "first_once_ms": 0.6791670000000001,
+      "ids_verified": true,
+      "once_p50_ms": 0.423334,
+      "requested_workers": 8,
+      "tokens": 2500000,
+      "warm_p50_ms": 0.627208
+    },
+    {
+      "bytes": 17420418,
+      "cold_p50_ms": 9.1445,
+      "first_once_ms": 4.164791,
+      "ids_verified": true,
+      "once_p50_ms": 4.094333000000001,
+      "requested_workers": 1,
+      "tokens": 5000000,
+      "warm_p50_ms": 4.489459
+    },
+    {
+      "bytes": 17420418,
+      "cold_p50_ms": 3.852959,
+      "first_once_ms": 1.448083,
+      "ids_verified": true,
+      "once_p50_ms": 1.123667,
+      "requested_workers": 4,
+      "tokens": 5000000,
+      "warm_p50_ms": 1.345125
+    },
+    {
+      "bytes": 17420418,
+      "cold_p50_ms": 3.796458,
+      "first_once_ms": 0.935667,
+      "ids_verified": true,
+      "once_p50_ms": 0.722083,
+      "requested_workers": 8,
+      "tokens": 5000000,
+      "warm_p50_ms": 1.193417
+    }
+  ]
+}

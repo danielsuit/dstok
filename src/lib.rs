@@ -1,9 +1,8 @@
-//! Public API for exact GLM-5.2 token counting.
+//! Public API for exact, hash-pinned model token counting.
 //!
-//! `dstok` supports one production tokenizer artifact: the pinned GLM-5.2
-//! `tokenizer.json` identified in the repository's conformance manifest. The
-//! loader fails closed for any other artifact, and the optimized count path is
-//! continuously compared with Hugging Face `tokenizers` 0.23.1.
+//! `dstok` supports exact pinned tokenizer artifacts for GLM-5.2,
+//! DeepSeek-V4-Flash, DeepSeek-V4.1-Flash, and Qwen3.8-27B. The loader fails
+//! closed for any other artifact.
 //!
 //! # Example
 //!
@@ -26,9 +25,9 @@ use std::sync::Arc;
 
 pub use dstok_fast::{CacheStats, Encoding};
 pub use dstok_model::loader::LoadError;
-pub use dstok_model::{Artifact, TokenId};
+pub use dstok_model::{Artifact, TokenId, TokenizerProfile};
 
-/// An exact tokenizer for the pinned GLM-5.2 artifact.
+/// An exact tokenizer for one pinned supported artifact.
 ///
 /// Clones share the immutable artifact and are safe to use across threads.
 /// Count caches are process-wide, bounded, and keyed by the artifact digest
@@ -39,23 +38,23 @@ pub struct Tokenizer {
 }
 
 impl Tokenizer {
-    /// Load and verify a GLM-5.2 `tokenizer.json` file.
+    /// Load and verify a supported `tokenizer.json` file.
     ///
     /// Files with any digest or structural difference from the supported
     /// artifact are rejected.
     pub fn from_file(path: impl AsRef<Path>) -> Result<Self, LoadError> {
-        let artifact = dstok_model::loader::load_glm52_path(path)?;
+        let artifact = dstok_model::loader::load_supported_path(path)?;
         Ok(Self {
             artifact: Arc::new(artifact),
         })
     }
 
-    /// Load and verify GLM-5.2 tokenizer JSON bytes.
+    /// Load and verify supported tokenizer JSON bytes.
     ///
     /// This is useful when an application embeds or downloads the artifact
     /// through its own asset pipeline.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, LoadError> {
-        let artifact = dstok_model::loader::load_glm52_bytes(bytes)?;
+        let artifact = dstok_model::loader::load_supported_bytes(bytes)?;
         Ok(Self {
             artifact: Arc::new(artifact),
         })
@@ -66,11 +65,31 @@ impl Tokenizer {
         &self.artifact
     }
 
+    /// Return the exact supported profile selected by artifact digest.
+    pub fn profile(&self) -> TokenizerProfile {
+        self.artifact.config.profile
+    }
+
     /// Count tokens without materializing token IDs or offsets.
     ///
     /// Tokenizer-level truncation is applied once after the exact count.
     pub fn count(&self, rendered_prompt: &str) -> usize {
         dstok_fast::count(&self.artifact, rendered_prompt)
+    }
+
+    /// Count a large rendered prompt using up to `threads` workers.
+    /// DeepSeek V4.1 Flash shares work at added-token and verified pretoken
+    /// boundaries. Small Flash inputs run serially, as do requests with
+    /// zero or one worker.
+    pub fn count_parallel(&self, rendered_prompt: &str, threads: usize) -> usize {
+        dstok_fast::count_parallel(&self.artifact, rendered_prompt, threads)
+    }
+
+    /// Count a one-off input without looking up or retaining any prompt
+    /// bytes in shared caches. V4.1 Flash uses up to `threads` workers.
+    /// Other profiles use the serial core tokenizer.
+    pub fn count_once(&self, rendered_prompt: &str, threads: usize) -> usize {
+        dstok_fast::count_once(&self.artifact, rendered_prompt, threads)
     }
 
     /// Count tokens and return per-call cache statistics.

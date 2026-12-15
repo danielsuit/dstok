@@ -1,13 +1,16 @@
 //! Strict, hash-verified artifact loading.
 //!
-//! The HF JSON path intentionally supports one production profile: the exact
-//! GLM-5.2 tokenizer pinned by the gateway. Unknown or partially-understood
-//! shapes fail closed instead of being assigned a guessed tokenizer family.
+//! The HF JSON path accepts only exact pinned production profiles. Unknown or
+//! partially-understood shapes fail closed instead of being assigned a guessed
+//! tokenizer family.
 
 use crate::config::{
-    AddedToken, BpeConfig, ByteLevelConfig, DecoderKind, PostProcessorKind, PreTokenizerKind,
-    SplitBehavior, SplitConfig, SplitPattern, TokenizerConfig, TokenizerProfile, GLM52_SPLIT_REGEX,
-    GLM52_TOKENIZER_SHA256,
+    AddedToken, BpeConfig, ByteLevelConfig, DecoderKind, NormalizerKind, PostProcessorKind,
+    PreTokenizerKind, SplitBehavior, SplitConfig, SplitPattern, TokenizerConfig, TokenizerProfile,
+    DEEPSEEK_V41_FLASH_TOKENIZER_SHA256, DEEPSEEK_V4_FLASH_CJK_REGEX,
+    DEEPSEEK_V4_FLASH_DIGIT_REGEX, DEEPSEEK_V4_FLASH_TEXT_REGEX,
+    DEEPSEEK_V4_FLASH_TOKENIZER_SHA256, GLM52_SPLIT_REGEX, GLM52_TOKENIZER_SHA256,
+    QWEN38_27B_SPLIT_REGEX, QWEN38_27B_TOKENIZER_SHA256,
 };
 use crate::family::ModelId;
 use crate::vocab::{Symbol, Vocab};
@@ -52,12 +55,21 @@ pub fn load_path(path: impl AsRef<Path>, expected_hash: [u8; 32]) -> Result<Arti
     )
 }
 
-/// Load the pinned GLM-5.2 tokenizer while enforcing its embedded SHA-256.
-pub fn load_glm52_path(path: impl AsRef<Path>) -> Result<Artifact, LoadError> {
+/// Load any exact tokenizer artifact supported by this dstok release.
+pub fn load_supported_path(path: impl AsRef<Path>) -> Result<Artifact, LoadError> {
     let path = path.as_ref();
     let bytes = std::fs::read(path).map_err(|error| LoadError::Io(error.to_string()))?;
-    let expected = blake3(&bytes);
-    load_bytes(&bytes, expected, Some(path.to_string_lossy().into_owned()))
+    load_artifact(&bytes, None, Some(path.to_string_lossy().into_owned()))
+}
+
+/// Load any exact supported tokenizer from memory.
+pub fn load_supported_bytes(bytes: &[u8]) -> Result<Artifact, LoadError> {
+    load_artifact(bytes, None, None)
+}
+
+/// Load the pinned GLM-5.2 tokenizer while enforcing its embedded SHA-256.
+pub fn load_glm52_path(path: impl AsRef<Path>) -> Result<Artifact, LoadError> {
+    load_profile_path(path, TokenizerProfile::Glm52)
 }
 
 /// Load the pinned GLM-5.2 tokenizer from memory.
@@ -65,7 +77,65 @@ pub fn load_glm52_path(path: impl AsRef<Path>) -> Result<Artifact, LoadError> {
 /// The artifact's embedded SHA-256 must match the supported tokenizer exactly;
 /// callers do not need to calculate or supply a digest.
 pub fn load_glm52_bytes(bytes: &[u8]) -> Result<Artifact, LoadError> {
-    load_bytes(bytes, blake3(bytes), None)
+    load_profile_bytes(bytes, TokenizerProfile::Glm52)
+}
+
+/// Load the pinned DeepSeek-V4-Flash tokenizer artifact.
+pub fn load_deepseek_v4_flash_path(path: impl AsRef<Path>) -> Result<Artifact, LoadError> {
+    load_profile_path(path, TokenizerProfile::DeepSeekV4Flash)
+}
+
+/// Load pinned DeepSeek-V4-Flash tokenizer JSON bytes.
+pub fn load_deepseek_v4_flash_bytes(bytes: &[u8]) -> Result<Artifact, LoadError> {
+    load_profile_bytes(bytes, TokenizerProfile::DeepSeekV4Flash)
+}
+
+/// Load the pinned DeepSeek-V4.1-Flash tokenizer artifact.
+pub fn load_deepseek_v41_flash_path(path: impl AsRef<Path>) -> Result<Artifact, LoadError> {
+    load_profile_path(path, TokenizerProfile::DeepSeekV41Flash)
+}
+
+/// Load pinned DeepSeek-V4.1-Flash tokenizer JSON bytes.
+pub fn load_deepseek_v41_flash_bytes(bytes: &[u8]) -> Result<Artifact, LoadError> {
+    load_profile_bytes(bytes, TokenizerProfile::DeepSeekV41Flash)
+}
+
+/// Load the pinned Qwen3.8-27B tokenizer artifact.
+pub fn load_qwen38_27b_path(path: impl AsRef<Path>) -> Result<Artifact, LoadError> {
+    load_profile_path(path, TokenizerProfile::Qwen38_27B)
+}
+
+/// Load pinned Qwen3.8-27B tokenizer JSON bytes.
+pub fn load_qwen38_27b_bytes(bytes: &[u8]) -> Result<Artifact, LoadError> {
+    load_profile_bytes(bytes, TokenizerProfile::Qwen38_27B)
+}
+
+fn load_profile_path(
+    path: impl AsRef<Path>,
+    expected_profile: TokenizerProfile,
+) -> Result<Artifact, LoadError> {
+    require_profile(load_supported_path(path)?, expected_profile)
+}
+
+fn load_profile_bytes(
+    bytes: &[u8],
+    expected_profile: TokenizerProfile,
+) -> Result<Artifact, LoadError> {
+    require_profile(load_supported_bytes(bytes)?, expected_profile)
+}
+
+fn require_profile(
+    artifact: Artifact,
+    expected_profile: TokenizerProfile,
+) -> Result<Artifact, LoadError> {
+    if artifact.config.profile == expected_profile {
+        Ok(artifact)
+    } else {
+        Err(LoadError::Unsupported(format!(
+            "tokenizer is {:?}, expected {:?}",
+            artifact.config.profile, expected_profile
+        )))
+    }
 }
 
 pub fn load_bytes(
@@ -73,28 +143,39 @@ pub fn load_bytes(
     expected_hash: [u8; 32],
     source: Option<String>,
 ) -> Result<Artifact, LoadError> {
+    load_artifact(bytes, Some(expected_hash), source)
+}
+
+fn load_artifact(
+    bytes: &[u8],
+    expected_hash: Option<[u8; 32]>,
+    source: Option<String>,
+) -> Result<Artifact, LoadError> {
     let actual = blake3(bytes);
-    if actual != expected_hash {
+    if expected_hash.is_some_and(|expected| expected != actual) {
         return Err(LoadError::HashMismatch);
     }
-    let (format, mut artifact) = parse(bytes)?;
+    // HF parsing still verifies the exact profile SHA-256 on every load.
+    let mut artifact = parse(bytes)?;
     artifact.vocab.finalize_byte_table();
     artifact.vocab.finalize_decode_table();
-    artifact.provenance = Provenance {
-        format,
-        format_version: extract_version(bytes).unwrap_or_default(),
-        blake3: actual,
-        source_path: source,
-    };
+    if artifact.config.profile == TokenizerProfile::DeepSeekV41Flash {
+        artifact.vocab.prepare_flash_words();
+        if !artifact.merges.prepare_flash_pairs() {
+            return Err(LoadError::Unsupported("unexpected V4.1 merge order".into()));
+        }
+    }
+    artifact.provenance.blake3 = actual;
+    artifact.provenance.source_path = source;
     Ok(artifact)
 }
 
-fn parse(bytes: &[u8]) -> Result<(ArtifactFormat, Artifact), LoadError> {
+fn parse(bytes: &[u8]) -> Result<Artifact, LoadError> {
     if bytes.first().copied() == Some(b'{') {
-        return parse_hf_json(bytes).map(|artifact| (ArtifactFormat::HfTokenizersJson, artifact));
+        return parse_hf_json(bytes);
     }
     if bytes.iter().take(64).any(|&byte| byte == b' ') && bytes.iter().all(|&byte| byte != b'{') {
-        return parse_tiktoken(bytes).map(|artifact| (ArtifactFormat::Tiktoken, artifact));
+        return parse_tiktoken(bytes);
     }
     Err(LoadError::Unsupported("unknown artifact format".into()))
 }
@@ -108,12 +189,18 @@ struct VocabEntry {
 
 fn parse_hf_json(bytes: &[u8]) -> Result<Artifact, LoadError> {
     let digest: [u8; 32] = Sha256::digest(bytes).into();
-    if digest != GLM52_TOKENIZER_SHA256 {
-        return Err(LoadError::Unsupported(format!(
-            "HF JSON is not the pinned GLM-5.2 artifact (sha256={})",
-            hex(&digest)
-        )));
-    }
+    let profile = match digest {
+        GLM52_TOKENIZER_SHA256 => TokenizerProfile::Glm52,
+        DEEPSEEK_V4_FLASH_TOKENIZER_SHA256 => TokenizerProfile::DeepSeekV4Flash,
+        DEEPSEEK_V41_FLASH_TOKENIZER_SHA256 => TokenizerProfile::DeepSeekV41Flash,
+        QWEN38_27B_TOKENIZER_SHA256 => TokenizerProfile::Qwen38_27B,
+        _ => {
+            return Err(LoadError::Unsupported(format!(
+                "HF JSON is not a pinned supported artifact (sha256={})",
+                hex(&digest)
+            )))
+        }
+    };
 
     let root: serde_json::Value =
         serde_json::from_slice(bytes).map_err(|error| LoadError::Parse(error.to_string()))?;
@@ -121,32 +208,26 @@ fn parse_hf_json(bytes: &[u8]) -> Result<Artifact, LoadError> {
         .as_object()
         .ok_or_else(|| LoadError::Parse("root must be an object".into()))?;
 
-    if object
-        .get("normalizer")
-        .is_some_and(|value| !value.is_null())
-    {
-        return Err(LoadError::Unsupported(
-            "pinned GLM normalizer must be null".into(),
-        ));
-    }
+    let normalizer = parse_and_validate_normalizer(profile, object.get("normalizer"))?;
     if object
         .get("truncation")
         .is_some_and(|value| !value.is_null())
     {
         return Err(LoadError::Unsupported(
-            "pinned GLM truncation must be null".into(),
+            "pinned tokenizer truncation must be null".into(),
         ));
     }
     if object.get("padding").is_some_and(|value| !value.is_null()) {
         return Err(LoadError::Unsupported(
-            "pinned GLM padding must be null".into(),
+            "pinned tokenizer padding must be null".into(),
         ));
     }
 
     let pre_tokenizer = parse_pre_tokenizer(required(object, "pre_tokenizer")?)?;
-    validate_glm_pre_tokenizer(&pre_tokenizer)?;
+    validate_pre_tokenizer(profile, &pre_tokenizer)?;
     let post_processor = parse_post_processor(required(object, "post_processor")?)?;
     let decoder = parse_decoder(required(object, "decoder")?)?;
+    validate_byte_level_tail(profile, &post_processor, &decoder)?;
 
     let model = required_object(object, "model")?;
     require_string(model, "type", "BPE")?;
@@ -157,25 +238,14 @@ fn parse_hf_json(bytes: &[u8]) -> Result<Artifact, LoadError> {
         end_of_word_suffix: optional_string(model, "end_of_word_suffix")?,
         fuse_unk: required_bool(model, "fuse_unk")?,
         byte_fallback: required_bool(model, "byte_fallback")?,
-        ignore_merges: required_bool(model, "ignore_merges")?,
+        ignore_merges: optional_bool(model, "ignore_merges")?.unwrap_or(false),
     };
-    if bpe.dropout.is_some()
-        || bpe.unk_token.is_some()
-        || bpe.continuing_subword_prefix.is_some()
-        || bpe.end_of_word_suffix.is_some()
-        || bpe.fuse_unk
-        || bpe.byte_fallback
-        || !bpe.ignore_merges
-    {
-        return Err(LoadError::Unsupported(
-            "unexpected BPE flags for pinned GLM-5.2".into(),
-        ));
-    }
+    validate_bpe(profile, &bpe)?;
 
     let added_tokens = parse_added_tokens(required(object, "added_tokens")?)?;
     let mut entries = parse_vocab(required(model, "vocab")?)?;
     for token in &added_tokens {
-        insert_entry(
+        merge_added_entry(
             &mut entries,
             token.id,
             VocabEntry {
@@ -198,9 +268,18 @@ fn parse_hf_json(bytes: &[u8]) -> Result<Artifact, LoadError> {
     }
 
     let merges = parse_merges(required(model, "merges")?, &vocab)?;
-    if vocab.len() != 154_856 || merges.len() != 321_649 || added_tokens.len() != 36 {
+    let expected_shape = match profile {
+        TokenizerProfile::Glm52 => (154_856, 321_649, 36),
+        TokenizerProfile::DeepSeekV4Flash | TokenizerProfile::DeepSeekV41Flash => {
+            (129_280, 127_741, 1_283)
+        }
+        TokenizerProfile::Qwen38_27B => (248_077, 247_587, 33),
+        TokenizerProfile::Synthetic => unreachable!("synthetic profiles are not loaded from HF"),
+    };
+    if (vocab.len(), merges.len(), added_tokens.len()) != expected_shape {
         return Err(LoadError::Unsupported(format!(
-            "unexpected GLM artifact shape: vocab={}, merges={}, added={}",
+            "unexpected {:?} artifact shape: vocab={}, merges={}, added={}",
+            profile,
             vocab.len(),
             merges.len(),
             added_tokens.len()
@@ -213,8 +292,14 @@ fn parse_hf_json(bytes: &[u8]) -> Result<Artifact, LoadError> {
         .map(|token| token.content.clone())
         .collect();
     let config = TokenizerConfig {
-        profile: TokenizerProfile::Glm52,
-        family: ModelId::Glm5,
+        profile,
+        family: match profile {
+            TokenizerProfile::Glm52 => ModelId::Glm5,
+            TokenizerProfile::DeepSeekV4Flash => ModelId::DeepSeekV4Flash,
+            TokenizerProfile::DeepSeekV41Flash => ModelId::DeepSeekV41Flash,
+            TokenizerProfile::Qwen38_27B => ModelId::Qwen38_27B,
+            TokenizerProfile::Synthetic => unreachable!(),
+        },
         special_tokens,
         split_specials: !added_tokens.is_empty(),
         ignore_merges: bpe.ignore_merges,
@@ -223,7 +308,8 @@ fn parse_hf_json(bytes: &[u8]) -> Result<Artifact, LoadError> {
         pre_tokenizer: Some(pre_tokenizer),
         post_processor: Some(post_processor),
         decoder: Some(decoder),
-        normalizer_is_none: true,
+        normalizer,
+        normalizer_is_none: normalizer == NormalizerKind::None,
         truncation: crate::Truncation::None,
         padding: None,
     };
@@ -232,7 +318,10 @@ fn parse_hf_json(bytes: &[u8]) -> Result<Artifact, LoadError> {
         vocab,
         merges,
         config,
-        provenance: empty_provenance(ArtifactFormat::HfTokenizersJson),
+        provenance: Provenance {
+            format_version: required_string(object, "version")?.to_owned(),
+            ..empty_provenance(ArtifactFormat::HfTokenizersJson)
+        },
     })
 }
 
@@ -264,6 +353,25 @@ fn insert_entry(
     if entries.insert(id, entry).is_some() {
         return Err(LoadError::Parse(format!("duplicate token id {id}")));
     }
+    Ok(())
+}
+
+fn merge_added_entry(
+    entries: &mut BTreeMap<TokenId, VocabEntry>,
+    id: TokenId,
+    added: VocabEntry,
+) -> Result<(), LoadError> {
+    if let Some(existing) = entries.get_mut(&id) {
+        if existing.symbol != added.symbol {
+            return Err(LoadError::Parse(format!(
+                "added token id {id} conflicts with the base vocabulary"
+            )));
+        }
+        existing.added = true;
+        existing.special = added.special;
+        return Ok(());
+    }
+    entries.insert(id, added);
     Ok(())
 }
 
@@ -383,15 +491,49 @@ fn parse_pre_tokenizer(value: &serde_json::Value) -> Result<PreTokenizerKind, Lo
     }
 }
 
-fn validate_glm_pre_tokenizer(pre_tokenizer: &PreTokenizerKind) -> Result<(), LoadError> {
+fn validate_pre_tokenizer(
+    profile: TokenizerProfile,
+    pre_tokenizer: &PreTokenizerKind,
+) -> Result<(), LoadError> {
+    match profile {
+        TokenizerProfile::Glm52 => validate_two_stage_pre_tokenizer(
+            pre_tokenizer,
+            GLM52_SPLIT_REGEX,
+            ByteLevelConfig {
+                add_prefix_space: false,
+                trim_offsets: true,
+                use_regex: false,
+            },
+        ),
+        TokenizerProfile::Qwen38_27B => validate_two_stage_pre_tokenizer(
+            pre_tokenizer,
+            QWEN38_27B_SPLIT_REGEX,
+            ByteLevelConfig {
+                add_prefix_space: false,
+                trim_offsets: false,
+                use_regex: false,
+            },
+        ),
+        TokenizerProfile::DeepSeekV4Flash | TokenizerProfile::DeepSeekV41Flash => {
+            validate_deepseek_pre_tokenizer(pre_tokenizer)
+        }
+        TokenizerProfile::Synthetic => unreachable!(),
+    }
+}
+
+fn validate_two_stage_pre_tokenizer(
+    pre_tokenizer: &PreTokenizerKind,
+    expected_regex: &str,
+    expected_byte_level: ByteLevelConfig,
+) -> Result<(), LoadError> {
     let PreTokenizerKind::Sequence(children) = pre_tokenizer else {
         return Err(LoadError::Unsupported(
-            "GLM pre-tokenizer must be a Sequence".into(),
+            "pre-tokenizer must be a Sequence".into(),
         ));
     };
     if children.len() != 2 {
         return Err(LoadError::Unsupported(
-            "GLM pre-tokenizer Sequence must have two children".into(),
+            "pre-tokenizer Sequence must have two children".into(),
         ));
     }
     match (&children[0], &children[1]) {
@@ -401,16 +543,162 @@ fn validate_glm_pre_tokenizer(pre_tokenizer: &PreTokenizerKind) -> Result<(), Lo
                 behavior: SplitBehavior::Isolated,
                 invert: false,
             }),
-            PreTokenizerKind::ByteLevel(ByteLevelConfig {
-                add_prefix_space: false,
-                trim_offsets: true,
-                use_regex: false,
-            }),
-        ) if pattern == GLM52_SPLIT_REGEX => Ok(()),
+            PreTokenizerKind::ByteLevel(byte_level),
+        ) if pattern == expected_regex && *byte_level == expected_byte_level => Ok(()),
         _ => Err(LoadError::Unsupported(
-            "GLM Split/ByteLevel configuration differs from the pinned profile".into(),
+            "Split/ByteLevel configuration differs from the pinned profile".into(),
         )),
     }
+}
+
+fn validate_deepseek_pre_tokenizer(pre_tokenizer: &PreTokenizerKind) -> Result<(), LoadError> {
+    let expected_splits = [
+        DEEPSEEK_V4_FLASH_DIGIT_REGEX,
+        DEEPSEEK_V4_FLASH_CJK_REGEX,
+        DEEPSEEK_V4_FLASH_TEXT_REGEX,
+    ];
+    let PreTokenizerKind::Sequence(children) = pre_tokenizer else {
+        return Err(LoadError::Unsupported(
+            "DeepSeek Flash pre-tokenizer must be a Sequence".into(),
+        ));
+    };
+    if children.len() != 4 {
+        return Err(LoadError::Unsupported(
+            "DeepSeek Flash pre-tokenizer Sequence must have four children".into(),
+        ));
+    }
+    for (child, expected) in children[..3].iter().zip(expected_splits) {
+        if !matches!(
+            child,
+            PreTokenizerKind::Split(SplitConfig {
+                pattern: SplitPattern::Regex(pattern),
+                behavior: SplitBehavior::Isolated,
+                invert: false,
+            }) if pattern == expected
+        ) {
+            return Err(LoadError::Unsupported(
+                "DeepSeek Flash Split configuration differs from the pinned profile".into(),
+            ));
+        }
+    }
+    match &children[3] {
+        PreTokenizerKind::ByteLevel(ByteLevelConfig {
+            add_prefix_space: false,
+            trim_offsets: true,
+            use_regex: false,
+        }) => Ok(()),
+        _ => Err(LoadError::Unsupported(
+            "DeepSeek Flash ByteLevel configuration differs from the pinned profile".into(),
+        )),
+    }
+}
+
+fn parse_and_validate_normalizer(
+    profile: TokenizerProfile,
+    value: Option<&serde_json::Value>,
+) -> Result<NormalizerKind, LoadError> {
+    match profile {
+        TokenizerProfile::Glm52 if value.is_some_and(serde_json::Value::is_null) => {
+            Ok(NormalizerKind::None)
+        }
+        TokenizerProfile::DeepSeekV4Flash | TokenizerProfile::DeepSeekV41Flash => {
+            let object = value
+                .and_then(serde_json::Value::as_object)
+                .ok_or_else(|| {
+                    LoadError::Unsupported("DeepSeek normalizer must be a Sequence".into())
+                })?;
+            require_string(object, "type", "Sequence")?;
+            let children = required(object, "normalizers")?
+                .as_array()
+                .ok_or_else(|| LoadError::Parse("normalizers must be an array".into()))?;
+            if children.is_empty() {
+                Ok(NormalizerKind::None)
+            } else {
+                Err(LoadError::Unsupported(
+                    "DeepSeek normalizer Sequence must be empty".into(),
+                ))
+            }
+        }
+        TokenizerProfile::Qwen38_27B => {
+            let object = value
+                .and_then(serde_json::Value::as_object)
+                .ok_or_else(|| LoadError::Unsupported("Qwen normalizer must be NFC".into()))?;
+            require_string(object, "type", "NFC")?;
+            Ok(NormalizerKind::Nfc)
+        }
+        TokenizerProfile::Synthetic => unreachable!(),
+        _ => Err(LoadError::Unsupported(
+            "normalizer differs from the pinned profile".into(),
+        )),
+    }
+}
+
+fn validate_bpe(profile: TokenizerProfile, bpe: &BpeConfig) -> Result<(), LoadError> {
+    let expected_affixes = match profile {
+        TokenizerProfile::Qwen38_27B => (Some(""), Some("")),
+        TokenizerProfile::Glm52
+        | TokenizerProfile::DeepSeekV4Flash
+        | TokenizerProfile::DeepSeekV41Flash => (None, None),
+        TokenizerProfile::Synthetic => unreachable!(),
+    };
+    let expected_ignore_merges = profile == TokenizerProfile::Glm52;
+    if bpe.dropout.is_some()
+        || bpe.unk_token.is_some()
+        || bpe.continuing_subword_prefix.as_deref() != expected_affixes.0
+        || bpe.end_of_word_suffix.as_deref() != expected_affixes.1
+        || bpe.fuse_unk
+        || bpe.byte_fallback
+        || bpe.ignore_merges != expected_ignore_merges
+    {
+        return Err(LoadError::Unsupported(format!(
+            "unexpected BPE flags for {profile:?}"
+        )));
+    }
+    Ok(())
+}
+
+fn validate_byte_level_tail(
+    profile: TokenizerProfile,
+    post_processor: &PostProcessorKind,
+    decoder: &DecoderKind,
+) -> Result<(), LoadError> {
+    let (post_expected, decoder_expected) = match profile {
+        TokenizerProfile::Glm52
+        | TokenizerProfile::DeepSeekV4Flash
+        | TokenizerProfile::DeepSeekV41Flash => (
+            ByteLevelConfig {
+                add_prefix_space: true,
+                trim_offsets: false,
+                use_regex: true,
+            },
+            ByteLevelConfig {
+                add_prefix_space: true,
+                trim_offsets: true,
+                use_regex: true,
+            },
+        ),
+        TokenizerProfile::Qwen38_27B => (
+            ByteLevelConfig {
+                add_prefix_space: false,
+                trim_offsets: false,
+                use_regex: false,
+            },
+            ByteLevelConfig {
+                add_prefix_space: false,
+                trim_offsets: false,
+                use_regex: false,
+            },
+        ),
+        TokenizerProfile::Synthetic => unreachable!(),
+    };
+    if post_processor != &PostProcessorKind::ByteLevel(post_expected)
+        || decoder != &DecoderKind::ByteLevel(decoder_expected)
+    {
+        return Err(LoadError::Unsupported(format!(
+            "ByteLevel post-processor/decoder differs from {profile:?}"
+        )));
+    }
+    Ok(())
 }
 
 fn parse_post_processor(value: &serde_json::Value) -> Result<PostProcessorKind, LoadError> {
@@ -507,6 +795,17 @@ fn required_bool(
         .ok_or_else(|| LoadError::Parse(format!("{field} must be a boolean")))
 }
 
+fn optional_bool(
+    object: &serde_json::Map<String, serde_json::Value>,
+    field: &str,
+) -> Result<Option<bool>, LoadError> {
+    match object.get(field) {
+        None | Some(serde_json::Value::Null) => Ok(None),
+        Some(serde_json::Value::Bool(value)) => Ok(Some(*value)),
+        Some(_) => Err(LoadError::Parse(format!("{field} must be boolean or null"))),
+    }
+}
+
 fn optional_string(
     object: &serde_json::Map<String, serde_json::Value>,
     field: &str,
@@ -571,14 +870,6 @@ fn empty_provenance(format: ArtifactFormat) -> Provenance {
         blake3: [0; 32],
         source_path: None,
     }
-}
-
-fn extract_version(bytes: &[u8]) -> Option<String> {
-    let value: serde_json::Value = serde_json::from_slice(bytes).ok()?;
-    value
-        .get("version")
-        .and_then(serde_json::Value::as_str)
-        .map(str::to_owned)
 }
 
 fn blake3(bytes: &[u8]) -> [u8; 32] {

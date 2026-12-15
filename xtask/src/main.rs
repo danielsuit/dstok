@@ -61,7 +61,7 @@ fn run_parity_glm52() {
             implementation: "huggingface/tokenizers",
             version: "0.23.1",
             regex_backend: "onig",
-            interface: "encode_fast(add_special_tokens=false)",
+            interface: "encode(add_special_tokens=false)",
         },
         assertions: vec![
             "dstok-core token IDs equal HF",

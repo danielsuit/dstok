@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "profile": "qwen3.8-27b",
+  "status": "passing",
+  "artifact": {
+    "sha256": "0997f410c57a1f4e53b09e4be8f4a172d90edd9564368fb0847030937229b9f3",
+    "blake3": "f937fa059a976a7aa9a7ac7c32265ad21fbabfa8c1339fb731c276bd923921a3",
+    "bytes": 12809320,
+    "vocab_size": 248077,
+    "merge_rules": 247587,
+    "added_tokens": 33
+  },
+  "oracle": {
+    "implementation": "huggingface/tokenizers",
+    "version": "0.23.1",
+    "regex_backend": "onig",
+    "interface": "encode(add_special_tokens=false)"
+  },
+  "assertions": [
+    "NFC normalization is applied after added-token extraction",
+    "combining-mark-aware single-digit Split regex is preserved",
+    "dstok-core token IDs and offsets equal HF",
+    "dstok-fast token IDs and offsets equal HF",
+    "count-only and parallel paths equal HF ID length",
+    "Unicode normalization, added-token, and rendered-template cases pass"
+  ]
+}

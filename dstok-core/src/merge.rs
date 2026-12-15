@@ -20,6 +20,9 @@
 use dstok_model::{Artifact, TokenId};
 use smallvec::SmallVec;
 
+static BYTE_TO_UNICODE: std::sync::LazyLock<[char; 256]> =
+    std::sync::LazyLock::new(dstok_model::Vocab::byte_to_unicode_table);
+
 type Word = SmallVec<[TokenId; 32]>;
 type Lens = SmallVec<[usize; 32]>;
 
@@ -28,14 +31,14 @@ type Lens = SmallVec<[usize; 32]>;
 /// single-byte symbols; hashmap fallback for the rare multibyte-mapped
 /// char). Returns the seed word and the per-symbol byte lengths.
 pub fn seed_word(artifact: &Artifact, span_bytes: &[u8]) -> (Word, Lens) {
-    let table = dstok_model::Vocab::byte_to_unicode_table();
     let mut word: Word = SmallVec::with_capacity(span_bytes.len());
     let mut byte_lens: Lens = SmallVec::with_capacity(span_bytes.len());
     let mut buf = [0u8; 4];
     for &b in span_bytes {
-        let ch = table[b as usize];
         let id = artifact.vocab.id_of_byte(b).unwrap_or_else(|| {
-            let mapped = ch.encode_utf8(&mut buf);
+            // Loaded byte-level vocabularies already have every seed ID.
+            // Only incomplete vocabularies need the fallback mapping.
+            let mapped = BYTE_TO_UNICODE[b as usize].encode_utf8(&mut buf);
             let mut s = dstok_model::vocab::Symbol::new();
             for &c in mapped.as_bytes() {
                 s.push(c);
@@ -124,7 +127,7 @@ pub fn bpe_merge_pretoken(
 /// symbol up in the vocab. If it is already a whole token, return its id —
 /// BPE merges are skipped for this pretoken.
 pub fn whole_word_token(artifact: &Artifact, pretoken: &[u8]) -> Option<TokenId> {
-    let table = dstok_model::Vocab::byte_to_unicode_table();
+    let table = &*BYTE_TO_UNICODE;
     let mut sym = dstok_model::vocab::Symbol::new();
     let mut buf = [0u8; 4];
     for &b in pretoken {

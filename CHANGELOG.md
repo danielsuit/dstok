@@ -5,6 +5,20 @@ All notable changes to dstok are documented here. The project follows
 
 ## [Unreleased]
 
+### Added
+
+- Exact hash-pinned DeepSeek-V4-Flash support with its distinct three-stage
+  pre-tokenizer and official Python chat renderer fixture.
+- A separate DeepSeek-V4.1-Flash profile with streaming pretokenization,
+  request-local token reuse and a `deepseek-v4.1-flash` benchmark mode.
+- `Tokenizer::count_once` for one-off prompts and `Tokenizer::count_parallel`
+  for cached counts, with V4.1 Flash benchmarks verified against Fastokens
+  through five million tokens.
+- Exact hash-pinned Qwen3.8-27B support with NFC normalization, its
+  combining-mark-aware pre-tokenizer, and official Jinja chat template.
+- Hugging Face 0.23.1 differential coverage for IDs and offsets across all
+  new profiles.
+
 ## [0.1.0] - 2026-08-10
 
 ### Added

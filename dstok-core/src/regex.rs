@@ -57,6 +57,69 @@ pub fn for_each_glm52_span(input: &str, emit: impl FnMut(Span)) {
     for_each_onig_span(input, regex, emit);
 }
 
+/// Stream exact Qwen3.8-27B spans with the profile's combining-mark-aware,
+/// single-digit Split regex.
+pub fn for_each_qwen38_27b_span(input: &str, emit: impl FnMut(Span)) {
+    static REGEX: OnceLock<onig::Regex> = OnceLock::new();
+    let regex = REGEX.get_or_init(|| {
+        onig::Regex::new(dstok_model::config::QWEN38_27B_SPLIT_REGEX)
+            .expect("the pinned Qwen3.8-27B regex is valid")
+    });
+    for_each_onig_span(input, regex, emit);
+}
+
+mod deepseek_v41;
+pub use deepseek_v41::{for_each_deepseek_v41_flash_span, split_deepseek_v41_near_middle};
+
+fn deepseek_regexes() -> [&'static onig::Regex; 3] {
+    static DIGITS: OnceLock<onig::Regex> = OnceLock::new();
+    static CJK: OnceLock<onig::Regex> = OnceLock::new();
+    static TEXT: OnceLock<onig::Regex> = OnceLock::new();
+    [
+        DIGITS.get_or_init(|| {
+            onig::Regex::new(dstok_model::config::DEEPSEEK_V4_FLASH_DIGIT_REGEX)
+                .expect("the pinned DeepSeek digit regex is valid")
+        }),
+        CJK.get_or_init(|| {
+            onig::Regex::new(dstok_model::config::DEEPSEEK_V4_FLASH_CJK_REGEX)
+                .expect("the pinned DeepSeek CJK regex is valid")
+        }),
+        TEXT.get_or_init(|| {
+            onig::Regex::new(dstok_model::config::DEEPSEEK_V4_FLASH_TEXT_REGEX)
+                .expect("the pinned DeepSeek text regex is valid")
+        }),
+    ]
+}
+
+/// Stream DeepSeek-V4-Flash spans. Its HF graph contains three sequential
+/// `Split(Regex, Isolated)` nodes, so every regex is applied independently to
+/// the pieces produced by its predecessor.
+pub fn for_each_deepseek_v4_flash_span(input: &str, mut emit: impl FnMut(Span)) {
+    let mut spans = SmallVec::<[Span; 64]>::new();
+    if !input.is_empty() {
+        spans.push(Span {
+            start: 0,
+            end: input.len(),
+        });
+    }
+    for regex in deepseek_regexes() {
+        let mut next = SmallVec::<[Span; 64]>::new();
+        for parent in spans {
+            let base = parent.start;
+            for_each_onig_span(&input[parent.start..parent.end], regex, |span| {
+                next.push(Span {
+                    start: base + span.start,
+                    end: base + span.end,
+                });
+            });
+        }
+        spans = next;
+    }
+    for span in spans {
+        emit(span);
+    }
+}
+
 fn pretokenize_onig(input: &str, regex: &onig::Regex) -> SmallVec<[Span; 64]> {
     let mut spans = SmallVec::new();
     for_each_onig_span(input, regex, |span| spans.push(span));

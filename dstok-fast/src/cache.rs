@@ -10,6 +10,7 @@
 use dstok_model::{Artifact, TokenId, TokenizerProfile};
 use moka::sync::Cache;
 use moka::Equivalent;
+use rayon::prelude::*;
 use std::hash::{Hash, Hasher};
 use std::sync::{Arc, OnceLock};
 
@@ -127,32 +128,51 @@ fn cache() -> Option<&'static Cache<CacheKey, Arc<TokenRun>>> {
         .as_ref()
 }
 
-#[derive(Clone, Debug, Hash, PartialEq, Eq)]
-struct SegmentCacheKey {
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct SegmentKey<B> {
     artifact: [u8; 32],
-    bytes: Box<[u8]>,
+    bytes: B,
+    fingerprint: Option<u64>,
 }
 
-struct SegmentCacheKeyRef<'a> {
-    artifact: &'a [u8; 32],
-    bytes: &'a [u8],
-}
+type SegmentCacheKey = SegmentKey<Box<[u8]>>;
+type SegmentCache = Cache<SegmentCacheKey, usize, ahash::RandomState>;
 
-impl Hash for SegmentCacheKeyRef<'_> {
+impl<B: AsRef<[u8]>> Hash for SegmentKey<B> {
     fn hash<H: Hasher>(&self, state: &mut H) {
         self.artifact.hash(state);
-        self.bytes.hash(state);
+        if let Some(hash) = self.fingerprint {
+            hash.hash(state);
+        } else {
+            self.bytes.as_ref().hash(state);
+        }
     }
 }
 
-impl Equivalent<SegmentCacheKey> for SegmentCacheKeyRef<'_> {
+impl Equivalent<SegmentCacheKey> for SegmentKey<&[u8]> {
     fn equivalent(&self, key: &SegmentCacheKey) -> bool {
-        self.artifact == &key.artifact && self.bytes == key.bytes.as_ref()
+        self.artifact == key.artifact && self.bytes == key.bytes.as_ref()
     }
 }
 
-fn segment_count_cache() -> Option<&'static Cache<SegmentCacheKey, usize>> {
-    static CACHE: OnceLock<Option<Cache<SegmentCacheKey, usize>>> = OnceLock::new();
+// Prehash large Flash segments outside the cache, sharing the result between
+// lookup and insertion. Blocks are only for hashing. Serial and parallel calls
+// hash the same ordered sequence and verify equality against the entire key.
+const BLOCK: usize = 128 * 1024;
+fn fingerprint(bytes: &[u8], parallel: bool) -> u64 {
+    static HASHER: std::sync::LazyLock<ahash::RandomState> =
+        std::sync::LazyLock::new(ahash::RandomState::new);
+    let hash = |chunk: &[u8]| HASHER.hash_one(chunk);
+    let blocks: Vec<_> = if parallel {
+        bytes.par_chunks(BLOCK).map(hash).collect()
+    } else {
+        bytes.chunks(BLOCK).map(hash).collect()
+    };
+    HASHER.hash_one(blocks)
+}
+
+fn segment_count_cache() -> Option<&'static SegmentCache> {
+    static CACHE: OnceLock<Option<SegmentCache>> = OnceLock::new();
     CACHE
         .get_or_init(|| {
             let budget = std::env::var("DSTOK_SEGMENT_CACHE_MAX_BYTES")
@@ -171,10 +191,16 @@ fn segment_count_cache() -> Option<&'static Cache<SegmentCacheKey, usize>> {
                             + std::mem::size_of::<SegmentCacheKey>();
                         u32::try_from(weight).unwrap_or(u32::MAX)
                     })
-                    .build(),
+                    .build_with_hasher(ahash::RandomState::new()),
             )
         })
         .as_ref()
+}
+
+pub(crate) fn use_flash_runs(artifact: &Artifact) -> bool {
+    artifact.config.profile == TokenizerProfile::DeepSeekV41Flash
+        && artifact.provenance.blake3 != [0; 32]
+        && cache().is_some()
 }
 
 pub(crate) fn get_or_compute(
@@ -217,19 +243,25 @@ pub(crate) fn get_or_compute(
 }
 
 /// Return the exact count for one text segment produced by added-token
-/// extraction. Only the hash-verified GLM profile is eligible: its loader
-/// enforces no normalization, context-free ByteLevel pretokenization, and no
-/// tokenizer-level truncation or padding.
+/// extraction. Hash-verified profiles without normalization are eligible;
+/// Qwen's NFC normalization currently takes the correctness-first core path.
 pub(crate) fn get_or_compute_segment_count(
     artifact: &Artifact,
     segment: &[u8],
+    parallel: bool,
     stats: &mut CacheStats,
-    compute: impl FnOnce(&mut CacheStats) -> usize,
+    compute: impl FnOnce(&mut CacheStats) -> usize + Send,
 ) -> usize {
     if segment.is_empty() {
         return 0;
     }
-    if artifact.config.profile != TokenizerProfile::Glm52 || artifact.provenance.blake3 == [0; 32] {
+    if !matches!(
+        artifact.config.profile,
+        TokenizerProfile::Glm52
+            | TokenizerProfile::DeepSeekV4Flash
+            | TokenizerProfile::DeepSeekV41Flash
+    ) || artifact.provenance.blake3 == [0; 32]
+    {
         stats.segment_misses += 1;
         return compute(stats);
     }
@@ -237,9 +269,12 @@ pub(crate) fn get_or_compute_segment_count(
         stats.segment_misses += 1;
         return compute(stats);
     };
-    let borrowed = SegmentCacheKeyRef {
-        artifact: &artifact.provenance.blake3,
+    let large =
+        artifact.config.profile == TokenizerProfile::DeepSeekV41Flash && segment.len() >= 4 * BLOCK;
+    let borrowed = SegmentKey {
+        artifact: artifact.provenance.blake3,
         bytes: segment,
+        fingerprint: large.then(|| fingerprint(segment, parallel)),
     };
     if let Some(count) = cache.get(&borrowed) {
         stats.segment_hits += 1;
@@ -247,12 +282,29 @@ pub(crate) fn get_or_compute_segment_count(
     }
 
     stats.segment_misses += 1;
-    let count = compute(stats);
+    let (count, bytes) = if large && parallel {
+        rayon::join(
+            || compute(stats),
+            || {
+                let mut copy = vec![0; segment.len()];
+                copy.par_chunks_mut(BLOCK)
+                    .zip(segment.par_chunks(BLOCK))
+                    .for_each(|(to, from)| to.copy_from_slice(from));
+                copy.into_boxed_slice()
+            },
+        )
+    } else {
+        (compute(stats), segment.into())
+    };
     let key = SegmentCacheKey {
         artifact: artifact.provenance.blake3,
-        bytes: segment.into(),
+        fingerprint: borrowed.fingerprint,
+        bytes,
     };
-    cache.get_with(key, || count)
+    // The count is already computed and deterministic for this exact key.
+    // A concurrent writer would insert the same value.
+    cache.insert(key, count);
+    count
 }
 
 pub fn clear_global_cache() {

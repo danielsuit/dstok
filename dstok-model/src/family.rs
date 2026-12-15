@@ -1,8 +1,7 @@
 //! Internal tokenizer-family and model descriptors.
 //!
-//! These enums support synthetic tests and future profile work. Their presence
-//! does not advertise production support: the strict public loader currently
-//! accepts only the pinned GLM-5.2 artifact.
+//! The strict loader maps exact artifact digests to these descriptors; a model
+//! name alone never selects tokenizer behavior.
 
 /// The algorithm class of a tokenizer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -33,8 +32,11 @@ pub enum ModelId {
     Llama3,
     Qwen2,
     Qwen3,
+    Qwen38_27B,
     DeepSeekV3,
     DeepSeekR1,
+    DeepSeekV4Flash,
+    DeepSeekV41Flash,
     Glm4,
     Glm5,
     Mistral,
@@ -59,8 +61,11 @@ impl ModelId {
             | ModelId::Llama3
             | ModelId::Qwen2
             | ModelId::Qwen3
+            | ModelId::Qwen38_27B
             | ModelId::DeepSeekV3
             | ModelId::DeepSeekR1
+            | ModelId::DeepSeekV4Flash
+            | ModelId::DeepSeekV41Flash
             | ModelId::Glm4
             | ModelId::Glm5
             | ModelId::Mistral
@@ -79,6 +84,10 @@ impl ModelId {
             | ModelId::DeepSeekR1
             | ModelId::Glm4
             | ModelId::Glm5 => Some(LLAMA3_REGEX),
+            ModelId::Qwen38_27B => Some(crate::config::QWEN38_27B_SPLIT_REGEX),
+            // DeepSeek V4 and V4.1 Flash use three sequential Split nodes rather than
+            // one regex template.
+            ModelId::DeepSeekV4Flash | ModelId::DeepSeekV41Flash => None,
             ModelId::Gpt2 | ModelId::Mistral | ModelId::Gemma => Some(GPT2_REGEX),
         }
     }
@@ -111,6 +120,8 @@ impl ModelId {
             | ModelId::Qwen3
             | ModelId::DeepSeekV3
             | ModelId::DeepSeekR1 => 2,
+            ModelId::Qwen38_27B => 1,
+            ModelId::DeepSeekV4Flash | ModelId::DeepSeekV41Flash => 3,
             ModelId::Glm4 | ModelId::Glm5 => 3,
             ModelId::Gpt2 | ModelId::Mistral | ModelId::Gemma => 0,
         }

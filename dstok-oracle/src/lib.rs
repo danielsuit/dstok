@@ -127,7 +127,7 @@ impl Oracle for HfTokenizersOracle {
     fn encode(&self, text: &str) -> OracleOutput {
         let enc = self
             .tk
-            .encode_fast(text, false)
+            .encode(text, false)
             .unwrap_or_else(|e| panic!("hf tokenizers encode failed: {e}"));
         let ids: Vec<TokenId> = enc.get_ids().iter().map(|&u| u as TokenId).collect();
         let offsets: Vec<(usize, usize)> = enc.get_offsets().iter().map(|o| (o.0, o.1)).collect();
